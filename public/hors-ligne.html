@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pas de réseau — MaDette</title>
+<style>
+:root{ --bg:#f7f5f0; --card:#ffffff; --ink:#1b1d22; --ink-soft:#5b6058; --border:#e3ddcd; --green:#1f4a3b; --on-green:#f4f2e9; }
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#13181a; --card:#1b2420; --ink:#eceae1; --ink-soft:#a9ab9f; --border:#30392f; --green:#3a7a60; --on-green:#f4f2e9; }
+}
+*{box-sizing:border-box;}
+body{margin:0; background:var(--bg); color:var(--ink); font-family:ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif; line-height:1.5;}
+.page{max-width:480px; margin:0 auto; padding:3rem 1rem;}
+h1{font-size:1.4rem; font-weight:800; margin:0 0 .4rem;}
+p{color:var(--ink-soft); margin:0 0 1.2rem;}
+.card{background:var(--card); border:1px solid var(--border); border-radius:14px; padding:1.1rem;}
+button{font-size:1rem; font-weight:700; padding:.8rem 1rem; border-radius:999px; border:none; background:var(--green); color:var(--on-green); width:100%; min-height:48px; cursor:pointer;}
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Pas de réseau pour l'instant</h1>
+  <p>MaDette a besoin d'une connexion pour afficher des soldes à jour — jamais un chiffre qui pourrait être faux.</p>
+  <div class="card">
+    <button onclick="location.reload()">Réessayer</button>
+  </div>
+</div>
+</body>
+</html>

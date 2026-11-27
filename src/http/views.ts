@@ -135,9 +135,16 @@ export function page(titre: string, corps: string, script?: string): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${titre} — MaDette</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<meta name="theme-color" content="#1f4a3b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MaDette">
 <style>${CSS}</style>
 </head>
 <body><div class="page">${corps}</div>
+<script>if("serviceWorker" in navigator){navigator.serviceWorker.register("/sw.js");}</script>
 ${script ? `<script>${SCRIPT_UTIL}${script}</script>` : ""}
 </body>
 </html>`;
