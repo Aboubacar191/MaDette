@@ -233,7 +233,7 @@ export function proposerContreProposition(
   nouveauMontant: Montant,
 ) {
   const d = chargerDette(db, detteId);
-  exigerEtat(d, ["CONTESTEE", "ACTIVE"], "Faire une contre-proposition");
+  exigerEtat(d, ["CONTESTEE", "ACTIVE", "LITIGE"], "Faire une contre-proposition");
   ajouterEvenement(db, {
     detteId,
     type: "CONTRE_PROPOSITION",
@@ -248,7 +248,7 @@ export function accepterContreProposition(
   auteurId: PersonneId,
 ) {
   const d = chargerDette(db, detteId);
-  exigerEtat(d, ["CONTESTEE", "ACTIVE"], "Accepter la contre-proposition");
+  exigerEtat(d, ["CONTESTEE", "ACTIVE", "LITIGE"], "Accepter la contre-proposition");
   const dernierEvt = d.evenements[d.evenements.length - 1];
   if (dernierEvt?.type !== "CONTRE_PROPOSITION") {
     throw new TransitionInvalideError("Aucune contre-proposition en attente");

@@ -157,6 +157,32 @@ describe("scénario doré 4 — remboursement contesté ouvre un litige", () => 
   });
 });
 
+describe("désaccord sur le montant — contestation, contre-proposition refusée, puis résolue depuis LITIGE", () => {
+  it("une nouvelle contre-proposition reste possible depuis l'état LITIGE", () => {
+    const detteId = proposerDette(db, {
+      auteurId: AWA,
+      preteurId: AWA,
+      emprunteurId: FATOU,
+      montant: montant(15_000),
+      description: "",
+    });
+    contesterDette(db, detteId, FATOU, "on avait dit 10000, pas 15000");
+    expect(chargerDette(db, detteId).etat).toBe("CONTESTEE");
+
+    proposerContreProposition(db, detteId, FATOU, montant(10_000));
+    refuserContreProposition(db, detteId, AWA, "non, 15000 c'est le bon montant");
+    expect(chargerDette(db, detteId).etat).toBe("LITIGE");
+
+    // Avant le correctif, ceci levait TransitionInvalideError ("requis : CONTESTEE, ACTIVE").
+    proposerContreProposition(db, detteId, AWA, montant(12_000));
+    accepterContreProposition(db, detteId, FATOU);
+
+    const d = chargerDette(db, detteId);
+    expect(d.etat).toBe("ACTIVE");
+    expect(d.soldeRestant as number).toBe(12_000);
+  });
+});
+
 describe("scénario doré 5 — pardon de dette, garde créancier seul", () => {
   it("seul le créancier peut pardonner", () => {
     const detteId = proposerDette(db, {
