@@ -1,0 +1,18 @@
+# MADETTE_BASE_URL pointe vers le VPS temporaire actuel (169.58.171.214) — à mettre à
+# jour ici quand l'adresse change, pour que les liens WhatsApp générés restent valides.
+services:
+  madette:
+    build: .
+    container_name: madette
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - MADETTE_DB=/app/data/madette.sqlite
+      - MADETTE_BASE_URL=http://169.58.171.214:3000
+    volumes:
+      - madette_data:/app/data
+
+volumes:
+  madette_data:
