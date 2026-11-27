@@ -1,0 +1,186 @@
+// Comptes — identifiant + mot de passe (pas d'OTP SMS : un SMS a un coût,
+// un mot de passe non). Important : ceci identifie une personne pour l'usage
+// de l'appli V1, mais n'a AUCUNE valeur de signature légale (livrable 1 §2.C, reporté V2).
+
+import type Database from "better-sqlite3";
+import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
+import type { PersonneId } from "./types.js";
+
+export interface Personne {
+  id: PersonneId;
+  telephone: string;
+  nom: string;
+  username: string | null;
+}
+
+export class CompteExistantError extends Error {}
+export class MotDePasseInvalideError extends Error {}
+export class CompteInconnuError extends Error {}
+export class ReponseIncorrecteError extends Error {}
+export class TropDeTentativesError extends Error {}
+
+const MAX_TENTATIVES = 5;
+const DUREE_BLOCAGE_MS = 15 * 60 * 1000;
+
+function hacherSecret(valeur: string): string {
+  const sel = randomBytes(16).toString("hex");
+  const hash = scryptSync(valeur, sel, 64).toString("hex");
+  return `${sel}:${hash}`;
+}
+
+function secretCorrespond(valeur: string, stocke: string): boolean {
+  const [sel, hashAttendu] = stocke.split(":");
+  if (!sel || !hashAttendu) return false;
+  const calcule = scryptSync(valeur, sel, 64);
+  const attendu = Buffer.from(hashAttendu, "hex");
+  return calcule.length === attendu.length && timingSafeEqual(calcule, attendu);
+}
+
+/** Trim + minuscules : on ne veut pas qu'un accord sur "Paris" échoue face à "paris". */
+function normaliserReponse(reponse: string): string {
+  return reponse.trim().toLowerCase();
+}
+
+function ligneVersPersonne(ligne: any): Personne {
+  return { id: ligne.id, telephone: ligne.telephone, nom: ligne.nom, username: ligne.username };
+}
+
+export function trouverParTelephone(db: Database.Database, telephone: string): Personne | undefined {
+  const ligne = db
+    .prepare("SELECT id, telephone, nom, username FROM personnes WHERE telephone = ?")
+    .get(telephone);
+  return ligne ? ligneVersPersonne(ligne) : undefined;
+}
+
+export function trouverParId(db: Database.Database, id: PersonneId): Personne | undefined {
+  const ligne = db.prepare("SELECT id, telephone, nom, username FROM personnes WHERE id = ?").get(id);
+  return ligne ? ligneVersPersonne(ligne) : undefined;
+}
+
+/**
+ * Crée un contact « fantôme » (sans identifiants, ne peut pas se connecter) —
+ * utilisé quand on invite quelqu'un qui n'a pas encore de compte. La personne
+ * réclame ce profil plus tard en s'inscrivant avec le même numéro (voir `creerCompte`).
+ */
+export function creerOuRecupererPersonne(db: Database.Database, telephone: string, nom: string): Personne {
+  const existante = trouverParTelephone(db, telephone);
+  if (existante) return existante;
+  const id = randomUUID();
+  db.prepare(
+    "INSERT INTO personnes (id, telephone, nom, username, password_hash, cree_le) VALUES (?, ?, ?, NULL, NULL, ?)",
+  ).run(id, telephone, nom, new Date().toISOString());
+  return { id, telephone, nom, username: null };
+}
+
+export function creerCompte(
+  db: Database.Database,
+  args: {
+    telephone: string;
+    nom: string;
+    username: string;
+    motDePasse: string;
+    questionSecrete: string;
+    reponseSecrete: string;
+  },
+): Personne {
+  if (args.motDePasse.length < 8) {
+    throw new MotDePasseInvalideError("Le mot de passe doit faire au moins 8 caractères");
+  }
+  if (!args.questionSecrete.trim() || !args.reponseSecrete.trim()) {
+    throw new MotDePasseInvalideError("La question et la réponse de récupération sont requises");
+  }
+  const usernamePris = db.prepare("SELECT id FROM personnes WHERE username = ?").get(args.username);
+  if (usernamePris) {
+    throw new CompteExistantError("Ce nom d'utilisateur est déjà pris");
+  }
+
+  const hashMotDePasse = hacherSecret(args.motDePasse);
+  const hashReponse = hacherSecret(normaliserReponse(args.reponseSecrete));
+  const placeholder = trouverParTelephone(db, args.telephone);
+
+  if (placeholder) {
+    if (placeholder.username) {
+      throw new CompteExistantError("Ce numéro a déjà un compte — connecte-toi plutôt");
+    }
+    // Un ami t'a déjà ajouté comme contact en notant une dette : on réclame ce profil.
+    db.prepare(
+      "UPDATE personnes SET nom = ?, username = ?, password_hash = ?, question_secrete = ?, reponse_secrete_hash = ? WHERE id = ?",
+    ).run(args.nom, args.username, hashMotDePasse, args.questionSecrete, hashReponse, placeholder.id);
+    return { id: placeholder.id, telephone: args.telephone, nom: args.nom, username: args.username };
+  }
+
+  const id = randomUUID();
+  db.prepare(
+    `INSERT INTO personnes (id, telephone, nom, username, password_hash, question_secrete, reponse_secrete_hash, cree_le)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(id, args.telephone, args.nom, args.username, hashMotDePasse, args.questionSecrete, hashReponse, new Date().toISOString());
+  return { id, telephone: args.telephone, nom: args.nom, username: args.username };
+}
+
+export function verifierIdentifiants(
+  db: Database.Database,
+  username: string,
+  motDePasse: string,
+): Personne | undefined {
+  const ligne = db
+    .prepare("SELECT id, telephone, nom, username, password_hash FROM personnes WHERE username = ?")
+    .get(username) as { id: string; telephone: string; nom: string; username: string; password_hash: string | null } | undefined;
+  if (!ligne || !ligne.password_hash) return undefined;
+  if (!secretCorrespond(motDePasse, ligne.password_hash)) return undefined;
+  return { id: ligne.id, telephone: ligne.telephone, nom: ligne.nom, username: ligne.username };
+}
+
+/** Renvoie la question secrète d'un compte, pour l'afficher sur l'écran de récupération. */
+export function trouverQuestionSecrete(db: Database.Database, username: string): string | undefined {
+  const ligne = db
+    .prepare("SELECT question_secrete FROM personnes WHERE username = ?")
+    .get(username) as { question_secrete: string | null } | undefined;
+  return ligne?.question_secrete ?? undefined;
+}
+
+export function reinitialiserMotDePasse(
+  db: Database.Database,
+  args: { username: string; reponseSecrete: string; nouveauMotDePasse: string },
+): void {
+  if (args.nouveauMotDePasse.length < 8) {
+    throw new MotDePasseInvalideError("Le mot de passe doit faire au moins 8 caractères");
+  }
+
+  const ligne = db
+    .prepare(
+      "SELECT id, reponse_secrete_hash, tentatives_recuperation, recuperation_bloquee_jusqua FROM personnes WHERE username = ?",
+    )
+    .get(args.username) as
+    | { id: string; reponse_secrete_hash: string | null; tentatives_recuperation: number; recuperation_bloquee_jusqua: string | null }
+    | undefined;
+
+  if (!ligne || !ligne.reponse_secrete_hash) {
+    throw new CompteInconnuError("Aucun compte avec cet identifiant et cette question");
+  }
+
+  if (ligne.recuperation_bloquee_jusqua && new Date(ligne.recuperation_bloquee_jusqua).getTime() > Date.now()) {
+    throw new TropDeTentativesError(
+      "Trop de tentatives incorrectes — réessaie plus tard, ou demande à un ami de confirmer ton identité.",
+    );
+  }
+
+  if (!secretCorrespond(normaliserReponse(args.reponseSecrete), ligne.reponse_secrete_hash)) {
+    const tentatives = ligne.tentatives_recuperation + 1;
+    if (tentatives >= MAX_TENTATIVES) {
+      const bloqueeJusqua = new Date(Date.now() + DUREE_BLOCAGE_MS).toISOString();
+      db.prepare(
+        "UPDATE personnes SET tentatives_recuperation = 0, recuperation_bloquee_jusqua = ? WHERE id = ?",
+      ).run(bloqueeJusqua, ligne.id);
+      throw new TropDeTentativesError(
+        "Trop de tentatives incorrectes — réessaie dans 15 minutes, ou demande à un ami de confirmer ton identité.",
+      );
+    }
+    db.prepare("UPDATE personnes SET tentatives_recuperation = ? WHERE id = ?").run(tentatives, ligne.id);
+    throw new ReponseIncorrecteError("Réponse incorrecte");
+  }
+
+  const nouveauHash = hacherSecret(args.nouveauMotDePasse);
+  db.prepare(
+    "UPDATE personnes SET password_hash = ?, tentatives_recuperation = 0, recuperation_bloquee_jusqua = NULL WHERE id = ?",
+  ).run(nouveauHash, ligne.id);
+}

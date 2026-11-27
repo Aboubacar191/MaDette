@@ -1,0 +1,225 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import Database from "better-sqlite3";
+import { readFileSync } from "node:fs";
+import {
+  accepterContreProposition,
+  annulerDette,
+  chargerDette,
+  confirmerDette,
+  confirmerRemboursement,
+  contesterDette,
+  contesterDetteSoldee,
+  contesterRemboursement,
+  declarerRemboursement,
+  pardonnerDette,
+  proposerContreProposition,
+  proposerDette,
+  refuserContreProposition,
+  resoudreLitige,
+  TransitionInvalideError,
+} from "../src/domain/stateMachine.js";
+import { montant } from "../src/domain/types.js";
+import { listerTousLesEvenements, verifierIntegriteChaine } from "../src/domain/events.js";
+import { deriveDette } from "../src/domain/stateMachine.js";
+
+let db: Database.Database;
+const AWA = "awa";
+const FATOU = "fatou";
+
+beforeEach(() => {
+  db = new Database(":memory:");
+  db.exec(readFileSync(new URL("../src/db/schema.sql", import.meta.url), "utf8"));
+});
+
+describe("scénario doré 1 — proposer puis confirmer", () => {
+  it("passe de PROPOSEE à ACTIVE quand l'autre partie confirme", () => {
+    const detteId = proposerDette(db, {
+      auteurId: AWA,
+      preteurId: AWA,
+      emprunteurId: FATOU,
+      montant: montant(15_000),
+      description: "avance taxi",
+    });
+    expect(chargerDette(db, detteId).etat).toBe("PROPOSEE");
+
+    confirmerDette(db, detteId, FATOU);
+    expect(chargerDette(db, detteId).etat).toBe("ACTIVE");
+  });
+
+  it("l'auteur de la proposition ne peut pas se confirmer lui-même", () => {
+    const detteId = proposerDette(db, {
+      auteurId: AWA,
+      preteurId: AWA,
+      emprunteurId: FATOU,
+      montant: montant(15_000),
+      description: "",
+    });
+    expect(() => confirmerDette(db, detteId, AWA)).toThrow(TransitionInvalideError);
+  });
+});
+
+describe("scénario doré 2 — contester puis contre-proposition acceptée", () => {
+  it("CONTESTEE -> ACTIVE via une contre-proposition acceptée", () => {
+    const detteId = proposerDette(db, {
+      auteurId: AWA,
+      preteurId: AWA,
+      emprunteurId: FATOU,
+      montant: montant(15_000),
+      description: "",
+    });
+    contesterDette(db, detteId, FATOU, "ce n'était pas 15000 mais 10000");
+    expect(chargerDette(db, detteId).etat).toBe("CONTESTEE");
+
+    proposerContreProposition(db, detteId, FATOU, montant(10_000));
+    accepterContreProposition(db, detteId, AWA);
+
+    const d = chargerDette(db, detteId);
+    expect(d.etat).toBe("ACTIVE");
+    expect(d.soldeRestant as number).toBe(10_000);
+  });
+});
+
+describe("scénario doré 3 — remboursement partiel confirmé", () => {
+  it("le solde est recalculé et identique pour les deux parties", () => {
+    const detteId = proposerDette(db, {
+      auteurId: AWA,
+      preteurId: AWA,
+      emprunteurId: FATOU,
+      montant: montant(15_000),
+      description: "",
+    });
+    confirmerDette(db, detteId, FATOU);
+
+    const idEvt = declarerRemboursement(db, detteId, FATOU, montant(5_000), "espèces");
+    // Avant confirmation, le solde ne doit pas bouger (livrable 6, invariant 1).
+    expect(chargerDette(db, detteId).soldeRestant as number).toBe(15_000);
+
+    confirmerRemboursement(db, detteId, AWA, idEvt);
+    const d = chargerDette(db, detteId);
+    expect(d.soldeRestant as number).toBe(10_000);
+    expect(d.etat).toBe("ACTIVE");
+  });
+
+  it("solde = 0 et confirmé -> passage automatique à SOLDEE", () => {
+    const detteId = proposerDette(db, {
+      auteurId: AWA,
+      preteurId: AWA,
+      emprunteurId: FATOU,
+      montant: montant(5_000),
+      description: "",
+    });
+    confirmerDette(db, detteId, FATOU);
+    const idEvt = declarerRemboursement(db, detteId, FATOU, montant(5_000), "espèces");
+    confirmerRemboursement(db, detteId, AWA, idEvt);
+    expect(chargerDette(db, detteId).etat).toBe("SOLDEE");
+  });
+});
+
+describe("remboursement — n'importe quelle partie peut déclarer, jamais se confirmer soi-même", () => {
+  it("le créancier peut déclarer avoir reçu un paiement, l'emprunteur confirme", () => {
+    const detteId = proposerDette(db, {
+      auteurId: AWA,
+      preteurId: AWA,
+      emprunteurId: FATOU,
+      montant: montant(10_000),
+      description: "",
+    });
+    confirmerDette(db, detteId, FATOU);
+
+    const idEvt = declarerRemboursement(db, detteId, AWA, montant(4_000), "espèces");
+    expect(() => confirmerRemboursement(db, detteId, AWA, idEvt)).toThrow(TransitionInvalideError);
+
+    confirmerRemboursement(db, detteId, FATOU, idEvt);
+    expect(chargerDette(db, detteId).soldeRestant as number).toBe(6_000);
+  });
+});
+
+describe("scénario doré 4 — remboursement contesté ouvre un litige", () => {
+  it("bascule en LITIGE si le créancier conteste avoir reçu le remboursement", () => {
+    const detteId = proposerDette(db, {
+      auteurId: AWA,
+      preteurId: AWA,
+      emprunteurId: FATOU,
+      montant: montant(15_000),
+      description: "",
+    });
+    confirmerDette(db, detteId, FATOU);
+    const idEvt = declarerRemboursement(db, detteId, FATOU, montant(5_000), "espèces");
+    contesterRemboursement(db, detteId, AWA, idEvt, "je n'ai rien reçu");
+
+    const d = chargerDette(db, detteId);
+    expect(d.etat).toBe("LITIGE");
+    // Le remboursement contesté ne doit pas avoir réduit le solde.
+    expect(d.soldeRestant as number).toBe(15_000);
+
+    resoudreLitige(db, detteId, FATOU);
+    expect(chargerDette(db, detteId).etat).toBe("ACTIVE");
+  });
+});
+
+describe("scénario doré 5 — pardon de dette, garde créancier seul", () => {
+  it("seul le créancier peut pardonner", () => {
+    const detteId = proposerDette(db, {
+      auteurId: AWA,
+      preteurId: AWA,
+      emprunteurId: FATOU,
+      montant: montant(15_000),
+      description: "",
+    });
+    confirmerDette(db, detteId, FATOU);
+
+    expect(() => pardonnerDette(db, detteId, FATOU)).toThrow(TransitionInvalideError);
+
+    pardonnerDette(db, detteId, AWA);
+    const d = chargerDette(db, detteId);
+    expect(d.etat).toBe("SOLDEE");
+    expect(d.soldeRestant as number).toBe(0);
+  });
+});
+
+describe("invariant — contestation tardive d'une dette soldée", () => {
+  it("rouvre un LITIGE sans effacer l'historique précédent", () => {
+    const detteId = proposerDette(db, {
+      auteurId: AWA,
+      preteurId: AWA,
+      emprunteurId: FATOU,
+      montant: montant(5_000),
+      description: "",
+    });
+    confirmerDette(db, detteId, FATOU);
+    const idEvt = declarerRemboursement(db, detteId, FATOU, montant(5_000), "espèces");
+    confirmerRemboursement(db, detteId, AWA, idEvt);
+    expect(chargerDette(db, detteId).etat).toBe("SOLDEE");
+
+    const nbEvenementsAvant = chargerDette(db, detteId).evenements.length;
+    contesterDetteSoldee(db, detteId, AWA, "tu ne m'as pas tout remboursé");
+
+    const d = chargerDette(db, detteId);
+    expect(d.etat).toBe("LITIGE");
+    expect(d.evenements.length).toBe(nbEvenementsAvant + 1);
+    // Tous les événements précédents sont encore là, inchangés.
+    expect(d.evenements.slice(0, nbEvenementsAvant).every((e, i) => e.seq === i + 1)).toBe(true);
+  });
+});
+
+describe("invariant 5 — rejeu du journal (déterminisme de deriveDette)", () => {
+  it("rejouer deux fois le même journal produit le même résultat", () => {
+    const detteId = proposerDette(db, {
+      auteurId: AWA,
+      preteurId: AWA,
+      emprunteurId: FATOU,
+      montant: montant(15_000),
+      description: "",
+    });
+    confirmerDette(db, detteId, FATOU);
+    const idEvt = declarerRemboursement(db, detteId, FATOU, montant(5_000), "espèces");
+    confirmerRemboursement(db, detteId, AWA, idEvt);
+
+    const evenements = listerTousLesEvenements(db).filter((e) => e.detteId === detteId);
+    const rejeu1 = deriveDette(detteId, evenements);
+    const rejeu2 = deriveDette(detteId, evenements);
+    expect(rejeu1).toEqual(rejeu2);
+
+    expect(verifierIntegriteChaine(db).intacte).toBe(true);
+  });
+});
