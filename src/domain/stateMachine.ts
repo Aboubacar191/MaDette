@@ -209,6 +209,25 @@ export function contesterDette(
   ajouterEvenement(db, { detteId, type: "DETTE_CONTESTEE", auteurId, payload: { motif } });
 }
 
+/**
+ * Contester et, dans la foulée, avancer son propre montant — fusionne en une
+ * seule action ce qui demandait sinon deux allers-retours (contester, puis
+ * revenir proposer un chiffre). `nouveauMontant` reste facultatif : on peut
+ * toujours juste contester sans encore savoir quoi proposer.
+ */
+export function contesterEtProposer(
+  db: Database.Database,
+  detteId: DetteId,
+  auteurId: PersonneId,
+  motif: string,
+  nouveauMontant?: Montant,
+) {
+  contesterDette(db, detteId, auteurId, motif);
+  if (nouveauMontant !== undefined) {
+    proposerContreProposition(db, detteId, auteurId, nouveauMontant);
+  }
+}
+
 export function annulerDette(db: Database.Database, detteId: DetteId, auteurId: PersonneId) {
   const d = chargerDette(db, detteId);
   exigerEtat(d, ["PROPOSEE", "CONTESTEE"], "Annuler la dette");

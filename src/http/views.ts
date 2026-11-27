@@ -416,11 +416,22 @@ export function vueVerifierAccord(a: {
       <form method="post" action="/dettes/${a.id}/contester" style="margin-top:.8rem;">
         <label for="motif">Qu'est-ce qui ne va pas ?</label>
         <input id="motif" name="motif" placeholder="ex: ce n'était pas ce montant">
-        <button type="submit" class="btn btn-danger">Confirmer le refus</button>
+        <label for="contre-montant">Tu proposes quel montant ? &middot; facultatif</label>
+        <input id="contre-montant" name="montant" type="number" step="1" min="1" inputmode="numeric" placeholder="laisse vide si tu ne sais pas encore">
+        <button type="submit" class="btn btn-danger" id="bouton-refus">Confirmer le refus</button>
       </form>
     </details>
 
     <p class="footnote">Confirmer ne déclenche aucun paiement.<br>Tu peux refuser si quelque chose ne va pas.</p>`,
+    `
+    var champMontant = document.getElementById('contre-montant');
+    var boutonRefus = document.getElementById('bouton-refus');
+    champMontant.addEventListener('input', function(){
+      boutonRefus.textContent = champMontant.value
+        ? 'Refuser et proposer ' + madetteFormat(champMontant.value) + ' FCFA'
+        : 'Confirmer le refus';
+    });
+    `,
   );
 }
 

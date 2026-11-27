@@ -9,8 +9,8 @@ import {
   chargerDette,
   confirmerDette,
   confirmerRemboursement,
-  contesterDette,
   contesterDetteSoldee,
+  contesterEtProposer,
   contesterRemboursement,
   declarerRemboursement,
   pardonnerDette,
@@ -403,7 +403,10 @@ export function routesDettes(db: Database.Database): Router {
   }
 
   action("confirmer", (db, id, moi) => confirmerDette(db, id, moi));
-  action("contester", (db, id, moi, b) => contesterDette(db, id, moi, b.motif ?? ""));
+  action("contester", (db, id, moi, b) => {
+    const montantPropose = b.montant && b.montant.trim() !== "" ? montant(Number(b.montant)) : undefined;
+    contesterEtProposer(db, id, moi, b.motif ?? "", montantPropose);
+  });
   action("annuler", (db, id, moi) => annulerDette(db, id, moi));
   action("contre-proposition/accepter", (db, id, moi) => accepterContreProposition(db, id, moi));
   action("contre-proposition/refuser", (db, id, moi, b) => refuserContreProposition(db, id, moi, b.motif ?? ""));

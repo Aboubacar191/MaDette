@@ -9,6 +9,7 @@ import {
   confirmerRemboursement,
   contesterDette,
   contesterDetteSoldee,
+  contesterEtProposer,
   contesterRemboursement,
   declarerRemboursement,
   pardonnerDette,
@@ -76,6 +77,47 @@ describe("scénario doré 2 — contester puis contre-proposition acceptée", ()
     const d = chargerDette(db, detteId);
     expect(d.etat).toBe("ACTIVE");
     expect(d.soldeRestant as number).toBe(10_000);
+  });
+});
+
+describe("contester et proposer en une seule action (fusion)", () => {
+  it("contesterEtProposer déclenche la contestation puis la contre-proposition d'un coup", () => {
+    const detteId = proposerDette(db, {
+      auteurId: AWA,
+      preteurId: AWA,
+      emprunteurId: FATOU,
+      montant: montant(15_000),
+      description: "",
+    });
+
+    contesterEtProposer(db, detteId, FATOU, "ce n'était pas 15000", montant(10_000));
+
+    const d = chargerDette(db, detteId);
+    expect(d.etat).toBe("CONTESTEE");
+    expect(d.evenements.map((e) => e.type)).toEqual([
+      "DETTE_PROPOSEE",
+      "DETTE_CONTESTEE",
+      "CONTRE_PROPOSITION",
+    ]);
+
+    accepterContreProposition(db, detteId, AWA);
+    expect(chargerDette(db, detteId).soldeRestant as number).toBe(10_000);
+  });
+
+  it("sans montant, ne fait que contester (le motif seul reste possible)", () => {
+    const detteId = proposerDette(db, {
+      auteurId: AWA,
+      preteurId: AWA,
+      emprunteurId: FATOU,
+      montant: montant(15_000),
+      description: "",
+    });
+
+    contesterEtProposer(db, detteId, FATOU, "pas d'accord, mais je ne sais pas encore combien");
+
+    const d = chargerDette(db, detteId);
+    expect(d.etat).toBe("CONTESTEE");
+    expect(d.evenements.map((e) => e.type)).toEqual(["DETTE_PROPOSEE", "DETTE_CONTESTEE"]);
   });
 });
 
