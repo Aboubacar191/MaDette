@@ -45,3 +45,16 @@ CREATE TABLE IF NOT EXISTS sessions (
   personne_id TEXT NOT NULL,
   cree_le TEXT NOT NULL
 );
+
+-- Abonnements aux notifications push (une ligne par navigateur/appareil abonné).
+-- endpoint est unique : un même navigateur qui se réabonne met juste à jour sa ligne.
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id TEXT PRIMARY KEY,
+  personne_id TEXT NOT NULL,
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  cree_le TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_push_subscriptions_personne ON push_subscriptions(personne_id);

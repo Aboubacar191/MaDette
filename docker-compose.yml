@@ -1,5 +1,7 @@
 # MADETTE_BASE_URL pointe vers le VPS temporaire actuel (169.58.171.214) — à mettre à
 # jour ici quand l'adresse change, pour que les liens WhatsApp générés restent valides.
+# VAPID_* viennent d'un fichier .env à côté (jamais commité — voir .env.example) :
+# ce sont les clés qui signent les notifications push, pas question de les committer.
 services:
   madette:
     build: .
@@ -11,6 +13,9 @@ services:
       - PORT=3000
       - MADETTE_DB=/app/data/madette.sqlite
       - MADETTE_BASE_URL=http://169.58.171.214:3000
+      - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY}
+      - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY}
+      - VAPID_SUBJECT=${VAPID_SUBJECT:-mailto:notifications@madette.local}
     volumes:
       - madette_data:/app/data
 

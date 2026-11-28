@@ -128,6 +128,57 @@ const SCRIPT_UTIL = `
 function madetteFormat(v){ v = String(v).replace(/[^0-9]/g,''); if(!v) return ''; return Number(v).toLocaleString('fr-FR'); }
 `;
 
+// Abonnement aux notifications push. Amélioration progressive totale : si le
+// navigateur ne supporte rien de tout ça, le bouton se cache et le reste de la
+// page fonctionne normalement (livrable 7 §3).
+const SCRIPT_NOTIFICATIONS = `
+(function(){
+  var bouton = document.getElementById('bouton-notifications');
+  if (!bouton) return;
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    bouton.style.display = 'none';
+    return;
+  }
+  function majEtat(abonne){
+    bouton.textContent = abonne ? 'Notifications activées' : 'Activer les notifications';
+    bouton.disabled = abonne;
+  }
+  function base64VersUint8Array(base64){
+    var padding = '='.repeat((4 - base64.length % 4) % 4);
+    var b64 = (base64 + padding).replace(/-/g, '+').replace(/_/g, '/');
+    var brut = atob(b64);
+    var tableau = new Uint8Array(brut.length);
+    for (var i = 0; i < brut.length; i++) tableau[i] = brut.charCodeAt(i);
+    return tableau;
+  }
+  navigator.serviceWorker.ready.then(function(reg){
+    reg.pushManager.getSubscription().then(function(sub){ majEtat(!!sub); });
+  });
+  bouton.addEventListener('click', function(){
+    Notification.requestPermission().then(function(permission){
+      if (permission !== 'granted') return;
+      return navigator.serviceWorker.ready
+        .then(function(reg){ return reg.pushManager.getSubscription().then(function(s){ return [reg, s]; }); })
+        .then(function(paire){
+          var reg = paire[0], existant = paire[1];
+          if (existant) return existant;
+          return fetch('/notifications/cle-publique').then(function(r){ return r.text(); }).then(function(cle){
+            return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64VersUint8Array(cle) });
+          });
+        })
+        .then(function(sub){
+          return fetch('/notifications/abonner', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(sub),
+          });
+        })
+        .then(function(){ majEtat(true); });
+    }).catch(function(e){ console.error('Abonnement aux notifications impossible :', e); });
+  });
+})();
+`;
+
 export function page(titre: string, corps: string, script?: string): string {
   return `<!doctype html>
 <html lang="fr">
@@ -274,6 +325,7 @@ export function vueDashboard(args: {
       <div class="summary-row"><span>Je dois</span><span class="summary-amount">${fmt(args.totalJeDois)} FCFA</span></div>
       <div class="summary-foot">${args.accordsConfirmes} accord${args.accordsConfirmes === 1 ? "" : "s"} confirmé${args.accordsConfirmes === 1 ? "" : "s"}</div>
     </div>
+    <button type="button" id="bouton-notifications" class="btn btn-secondary btn-sm">Activer les notifications</button>
     ${args.aConfirmer
       .map(
         (p) => `<a href="/dettes/${p.detteId}" class="pending-card">
@@ -300,6 +352,7 @@ export function vueDashboard(args: {
     }
     <a href="/dettes/nouvelle" class="btn btn-primary">+ Noter une dette</a>
     <p class="footnote">Juste une mémoire entre amis.<br>Aucun argent ne passe par MaDette.</p>`,
+    SCRIPT_NOTIFICATIONS,
   );
 }
 

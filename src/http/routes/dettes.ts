@@ -21,6 +21,7 @@ import {
   TransitionInvalideError,
 } from "../../domain/stateMachine.js";
 import { genererRecap } from "../../domain/recap.js";
+import { notifierPersonne } from "../../domain/notifications.js";
 import { exigerConnexion } from "../session.js";
 import {
   escapeHtml,
@@ -120,6 +121,16 @@ function mesAmis(db: Database.Database, moi: PersonneId): { id: string; nom: str
 
 /** Base publique utilisée pour construire des liens cliquables depuis WhatsApp. */
 const BASE_URL = process.env.MADETTE_BASE_URL ?? "http://localhost:3000";
+
+/**
+ * Notifie l'autre partie d'une dette (jamais `moi`, l'auteur de l'action).
+ * Fire-and-forget : `notifierPersonne` avale déjà ses propres erreurs réseau.
+ */
+function notifierAutrePartie(db: Database.Database, detteId: string, moi: PersonneId, corps: string): void {
+  const d = chargerDette(db, detteId);
+  const autreId = d.preteurId === moi ? d.emprunteurId : d.preteurId;
+  notifierPersonne(db, autreId, { titre: "MaDette", corps, url: `/dettes/${detteId}` }).catch(() => {});
+}
 
 export function routesDettes(db: Database.Database): Router {
   const r = Router();
@@ -261,6 +272,7 @@ export function routesDettes(db: Database.Database): Router {
         description: description || "",
         dateRetourPrevu: dateRetourPrevu || undefined,
       });
+      notifierAutrePartie(db, detteId, moi, `${nomDe(db, moi)} a proposé un accord avec toi sur MaDette`);
       res.redirect(`/dettes/${detteId}`);
     } catch (e) {
       res.status(400).send(String((e as Error).message));
@@ -376,6 +388,7 @@ export function routesDettes(db: Database.Database): Router {
     if (!moi) return;
     try {
       proposerContreProposition(db, req.params.id!, moi, montant(Number((req.body as Record<string, string>).montant)));
+      notifierAutrePartie(db, req.params.id!, moi, `${nomDe(db, moi)} a proposé un nouveau montant`);
       res.redirect(`/dettes/${req.params.id}`);
     } catch (e) {
       res.status(400).send(String((e as Error).message));
@@ -385,12 +398,16 @@ export function routesDettes(db: Database.Database): Router {
   function action(
     chemin: string,
     gestionnaire: (db: Database.Database, detteId: string, moi: PersonneId, body: Record<string, string>) => void,
+    messageNotification?: (moi: PersonneId) => string,
   ) {
     r.post(`/dettes/:id/${chemin}`, (req, res) => {
       const moi = exigerConnexion(db, req, res);
       if (!moi) return;
       try {
         gestionnaire(db, req.params.id!, moi, req.body as Record<string, string>);
+        if (messageNotification) {
+          notifierAutrePartie(db, req.params.id!, moi, messageNotification(moi));
+        }
         res.redirect(`/dettes/${req.params.id}`);
       } catch (e) {
         if (e instanceof TransitionInvalideError) {
@@ -402,17 +419,49 @@ export function routesDettes(db: Database.Database): Router {
     });
   }
 
-  action("confirmer", (db, id, moi) => confirmerDette(db, id, moi));
-  action("contester", (db, id, moi, b) => {
-    const montantPropose = b.montant && b.montant.trim() !== "" ? montant(Number(b.montant)) : undefined;
-    contesterEtProposer(db, id, moi, b.motif ?? "", montantPropose);
-  });
-  action("annuler", (db, id, moi) => annulerDette(db, id, moi));
-  action("contre-proposition/accepter", (db, id, moi) => accepterContreProposition(db, id, moi));
-  action("contre-proposition/refuser", (db, id, moi, b) => refuserContreProposition(db, id, moi, b.motif ?? ""));
-  action("pardonner", (db, id, moi) => pardonnerDette(db, id, moi));
-  action("litige/resoudre", (db, id, moi) => resoudreLitige(db, id, moi));
-  action("contester-soldee", (db, id, moi, b) => contesterDetteSoldee(db, id, moi, b.motif ?? ""));
+  action(
+    "confirmer",
+    (db, id, moi) => confirmerDette(db, id, moi),
+    (moi) => `${nomDe(db, moi)} a confirmé votre accord`,
+  );
+  action(
+    "contester",
+    (db, id, moi, b) => {
+      const montantPropose = b.montant && b.montant.trim() !== "" ? montant(Number(b.montant)) : undefined;
+      contesterEtProposer(db, id, moi, b.motif ?? "", montantPropose);
+    },
+    (moi) => `${nomDe(db, moi)} a contesté votre accord`,
+  );
+  action(
+    "annuler",
+    (db, id, moi) => annulerDette(db, id, moi),
+    (moi) => `${nomDe(db, moi)} a annulé la proposition`,
+  );
+  action(
+    "contre-proposition/accepter",
+    (db, id, moi) => accepterContreProposition(db, id, moi),
+    (moi) => `${nomDe(db, moi)} a accepté le nouveau montant`,
+  );
+  action(
+    "contre-proposition/refuser",
+    (db, id, moi, b) => refuserContreProposition(db, id, moi, b.motif ?? ""),
+    (moi) => `${nomDe(db, moi)} a refusé le nouveau montant`,
+  );
+  action(
+    "pardonner",
+    (db, id, moi) => pardonnerDette(db, id, moi),
+    (moi) => `${nomDe(db, moi)} t'a pardonné cette dette`,
+  );
+  action(
+    "litige/resoudre",
+    (db, id, moi) => resoudreLitige(db, id, moi),
+    (moi) => `${nomDe(db, moi)} indique que le désaccord est réglé`,
+  );
+  action(
+    "contester-soldee",
+    (db, id, moi, b) => contesterDetteSoldee(db, id, moi, b.motif ?? ""),
+    (moi) => `${nomDe(db, moi)} conteste une dette pourtant soldée`,
+  );
 
   r.post("/dettes/:id/remboursements", (req, res) => {
     const moi = exigerConnexion(db, req, res);
@@ -420,6 +469,7 @@ export function routesDettes(db: Database.Database): Router {
     const { montant: m, moyen, referenceMobileMoney } = req.body as Record<string, string>;
     try {
       declarerRemboursement(db, req.params.id!, moi, montant(Number(m)), moyen || "espèces", referenceMobileMoney);
+      notifierAutrePartie(db, req.params.id!, moi, `${nomDe(db, moi)} a déclaré un remboursement de ${fmt(montant(Number(m)))} FCFA`);
       res.redirect(`/dettes/${req.params.id}`);
     } catch (e) {
       res.status(400).send(String((e as Error).message));
@@ -430,18 +480,21 @@ export function routesDettes(db: Database.Database): Router {
     const moi = exigerConnexion(db, req, res);
     if (!moi) return;
     confirmerRemboursement(db, req.params.id!, moi, req.params.eventId!);
+    notifierAutrePartie(db, req.params.id!, moi, `${nomDe(db, moi)} a confirmé la réception du remboursement`);
     res.redirect(`/dettes/${req.params.id}`);
   });
   r.post("/dettes/:id/remboursements/:eventId/contester", (req, res) => {
     const moi = exigerConnexion(db, req, res);
     if (!moi) return;
     contesterRemboursement(db, req.params.id!, moi, req.params.eventId!, (req.body as Record<string, string>).motif ?? "");
+    notifierAutrePartie(db, req.params.id!, moi, `${nomDe(db, moi)} a contesté un remboursement déclaré`);
     res.redirect(`/dettes/${req.params.id}`);
   });
   r.post("/dettes/:id/remboursements/:eventId/annuler", (req, res) => {
     const moi = exigerConnexion(db, req, res);
     if (!moi) return;
     annulerRemboursement(db, req.params.id!, moi, req.params.eventId!);
+    notifierAutrePartie(db, req.params.id!, moi, `${nomDe(db, moi)} a retiré une déclaration de remboursement`);
     res.redirect(`/dettes/${req.params.id}`);
   });
 
