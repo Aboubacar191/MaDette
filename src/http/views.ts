@@ -78,6 +78,10 @@ fieldset{border:none; padding:0; margin:0;}
 .toggle-label{flex:1; text-align:center; padding:.7rem .6rem; border-radius:10px; border:1px solid var(--border); font-weight:600; font-size:.92rem; cursor:pointer; background:var(--card); color:var(--ink);}
 .toggle-input:checked + .toggle-label{background:var(--green); border-color:var(--green); color:var(--on-green);}
 .toggle-input:focus-visible + .toggle-label{outline:2px solid var(--green); outline-offset:2px;}
+.chip-row{display:flex; flex-wrap:wrap; gap:.5rem; margin-top:.5rem;}
+.chip{font-size:.85rem; font-weight:600; padding:.45rem .9rem; border-radius:999px; border:1px solid var(--border); background:var(--card); color:var(--ink); cursor:pointer;}
+.chip:hover{border-color:var(--green);}
+.chip[aria-pressed="true"]{background:var(--green); border-color:var(--green); color:var(--on-green);}
 .summary-card{background:var(--green); color:var(--on-green); border-radius:16px; padding:1.2rem 1.3rem; margin-bottom:.9rem;}
 .summary-card .eyebrow{font-size:.7rem; font-weight:700; letter-spacing:.08em; opacity:.85; text-transform:uppercase;}
 .summary-row{display:flex; justify-content:space-between; align-items:baseline; padding:.5rem 0;}
@@ -370,6 +374,14 @@ export function vueNouvelleDette(amis: { nom: string }[]): string {
       <label for="qui">Avec qui ?</label>
       <input id="qui" name="qui" list="amis-datalist" placeholder="Nom de la personne" required autocomplete="off">
       <datalist id="amis-datalist">${datalist}</datalist>
+      ${
+        amis.length > 0
+          ? `<p class="muted" style="margin:.5rem 0 0;">Déjà noté avec :</p>
+             <div class="chip-row" id="chips-amis">${amis
+               .map((a) => `<button type="button" class="chip" data-nom="${escapeHtml(a.nom)}">${escapeHtml(a.nom)}</button>`)
+               .join("")}</div>`
+          : ""
+      }
 
       <div id="bloc-telephone">
         <label for="telephoneAutre">Son numéro de téléphone (nouveau contact)</label>
@@ -425,10 +437,24 @@ export function vueNouvelleDette(amis: { nom: string }[]): string {
         apercu.innerHTML = '';
       }
     }
-    qui.addEventListener('input', maj);
+    function majChips(){
+      var chips = document.querySelectorAll('#chips-amis .chip');
+      var valeur = qui.value.trim();
+      chips.forEach(function(c){ c.setAttribute('aria-pressed', c.getAttribute('data-nom') === valeur ? 'true' : 'false'); });
+    }
+    document.querySelectorAll('#chips-amis .chip').forEach(function(chip){
+      chip.addEventListener('click', function(){
+        qui.value = chip.getAttribute('data-nom');
+        maj();
+        majChips();
+        montant.focus();
+      });
+    });
+    qui.addEventListener('input', function(){ maj(); majChips(); });
     montant.addEventListener('input', maj);
     document.querySelectorAll('input[name="role"]').forEach(function(r){ r.addEventListener('change', maj); });
     maj();
+    majChips();
     `,
   );
 }
