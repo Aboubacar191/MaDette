@@ -607,15 +607,15 @@ export function vueVerifierAccord(a: {
   );
 }
 
-export function vueNoterRemboursement(a: { id: string; autreNom: string }): string {
+export function vueNoterRemboursement(a: { id: string; autreNom: string; soldeRestant: number }): string {
   return page(
     "Noter un remboursement",
     `${topbarRetour(`/dettes/${a.id}`)}
     <h1>Noter un remboursement</h1>
-    <p class="lede">Précise ce qui a déjà été rendu.</p>
+    <p class="lede">Précise ce qui a déjà été rendu. Solde restant : ${fmt(a.soldeRestant)} FCFA.</p>
     <form method="post" action="/dettes/${a.id}/remboursements" class="card">
       <label for="montant">Combien ?</label>
-      <input id="montant" name="montant" type="number" step="1" min="1" inputmode="numeric" required autofocus>
+      <input id="montant" name="montant" type="number" step="1" min="1" max="${a.soldeRestant}" inputmode="numeric" required autofocus>
       <label for="moyen">Moyen</label>
       <select id="moyen" name="moyen"><option>espèces</option><option>mobile money</option><option>autre</option></select>
       <label for="referenceMobileMoney">Référence Mobile Money &middot; facultatif, non vérifiée</label>

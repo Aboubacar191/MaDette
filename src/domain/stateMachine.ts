@@ -315,6 +315,11 @@ export function declarerRemboursement(
   if (auteurId !== d.preteurId && auteurId !== d.emprunteurId) {
     throw new TransitionInvalideError("Seules les deux parties de la dette peuvent déclarer un remboursement");
   }
+  if ((montantRembourse as number) > (d.soldeRestant as number)) {
+    throw new TransitionInvalideError(
+      `Le montant déclaré (${montantRembourse} FCFA) dépasse le solde restant (${d.soldeRestant} FCFA)`,
+    );
+  }
   const evt = ajouterEvenement(db, {
     detteId,
     type: "REMBOURSEMENT_DECLARE",
@@ -372,6 +377,15 @@ export function confirmerRemboursement(
   }
   if (declaration.auteurId === auteurId) {
     throw new TransitionInvalideError("L'auteur d'une déclaration ne peut pas la confirmer lui-même");
+  }
+  // Re-vérifié ici (pas seulement à la déclaration) : le solde a pu bouger entre-temps
+  // (un autre remboursement confirmé). Sans ce garde-fou, l'événement serait ajouté
+  // puis soldeDette() lèverait au prochain chargement — mais le journal est append-only,
+  // impossible de revenir en arrière (livrable 3 §2-3).
+  if ((declaration.payload.montant as number) > (d.soldeRestant as number)) {
+    throw new TransitionInvalideError(
+      `Ce remboursement (${declaration.payload.montant} FCFA) dépasse le solde restant (${d.soldeRestant} FCFA) — probablement un autre remboursement confirmé entre-temps`,
+    );
   }
   ajouterEvenement(db, {
     detteId,

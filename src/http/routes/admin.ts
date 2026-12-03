@@ -32,7 +32,7 @@ function construireVue(db: Database.Database, messageSupport?: MessageSupport): 
     }))
     .reverse();
 
-  return vueAdmin({ personnes, dettes, messageSupport });
+  return vueAdmin({ personnes, dettes, ...(messageSupport ? { messageSupport } : {}) });
 }
 
 export function routesAdmin(db: Database.Database): Router {

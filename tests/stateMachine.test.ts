@@ -157,6 +157,45 @@ describe("scénario doré 3 — remboursement partiel confirmé", () => {
   });
 });
 
+describe("remboursement — montant supérieur au solde restant refusé", () => {
+  it("refuse de déclarer un remboursement supérieur au solde restant", () => {
+    const detteId = proposerDette(db, {
+      auteurId: AWA,
+      preteurId: AWA,
+      emprunteurId: FATOU,
+      montant: montant(10_000),
+      description: "",
+    });
+    confirmerDette(db, detteId, FATOU);
+
+    expect(() => declarerRemboursement(db, detteId, FATOU, montant(10_001), "espèces")).toThrow(TransitionInvalideError);
+    // Rien n'a été ajouté au journal : la dette se recharge normalement, solde inchangé.
+    expect(chargerDette(db, detteId).soldeRestant as number).toBe(10_000);
+  });
+
+  it("refuse de confirmer un remboursement devenu supérieur au solde restant entre-temps, sans corrompre le journal", () => {
+    const detteId = proposerDette(db, {
+      auteurId: AWA,
+      preteurId: AWA,
+      emprunteurId: FATOU,
+      montant: montant(10_000),
+      description: "",
+    });
+    confirmerDette(db, detteId, FATOU);
+
+    const premiereDeclaration = declarerRemboursement(db, detteId, FATOU, montant(6_000), "espèces");
+    const secondeDeclaration = declarerRemboursement(db, detteId, FATOU, montant(6_000), "espèces");
+    confirmerRemboursement(db, detteId, AWA, premiereDeclaration);
+    // Solde restant = 4 000 ; la seconde déclaration (6 000) le dépasse désormais.
+    expect(() => confirmerRemboursement(db, detteId, AWA, secondeDeclaration)).toThrow(TransitionInvalideError);
+
+    // Le journal reste chargeable et cohérent — la tentative rejetée n'a rien ajouté.
+    const d = chargerDette(db, detteId);
+    expect(d.soldeRestant as number).toBe(4_000);
+    expect(d.etat).toBe("ACTIVE");
+  });
+});
+
 describe("remboursement — n'importe quelle partie peut déclarer, jamais se confirmer soi-même", () => {
   it("le créancier peut déclarer avoir reçu un paiement, l'emprunteur confirme", () => {
     const detteId = proposerDette(db, {

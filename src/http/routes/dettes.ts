@@ -381,7 +381,7 @@ export function routesDettes(db: Database.Database): Router {
     if (!moi) return;
     const d = chargerDette(db, req.params.id!);
     const autreId = d.preteurId === moi ? d.emprunteurId : d.preteurId;
-    res.send(vueNoterRemboursement({ id: d.id, autreNom: nomDe(db, autreId) }));
+    res.send(vueNoterRemboursement({ id: d.id, autreNom: nomDe(db, autreId), soldeRestant: d.soldeRestant as number }));
   });
 
   r.post("/dettes/:id/contre-proposition", (req, res) => {
@@ -480,23 +480,47 @@ export function routesDettes(db: Database.Database): Router {
   r.post("/dettes/:id/remboursements/:eventId/confirmer", (req, res) => {
     const moi = exigerConnexion(db, req, res);
     if (!moi) return;
-    confirmerRemboursement(db, req.params.id!, moi, req.params.eventId!);
-    notifierAutrePartie(db, req.params.id!, moi, `${nomDe(db, moi)} a confirmé la réception du remboursement`);
-    res.redirect(`/dettes/${req.params.id}`);
+    try {
+      confirmerRemboursement(db, req.params.id!, moi, req.params.eventId!);
+      notifierAutrePartie(db, req.params.id!, moi, `${nomDe(db, moi)} a confirmé la réception du remboursement`);
+      res.redirect(`/dettes/${req.params.id}`);
+    } catch (e) {
+      if (e instanceof TransitionInvalideError) {
+        res.status(400).send(e.message);
+      } else {
+        throw e;
+      }
+    }
   });
   r.post("/dettes/:id/remboursements/:eventId/contester", (req, res) => {
     const moi = exigerConnexion(db, req, res);
     if (!moi) return;
-    contesterRemboursement(db, req.params.id!, moi, req.params.eventId!, (req.body as Record<string, string>).motif ?? "");
-    notifierAutrePartie(db, req.params.id!, moi, `${nomDe(db, moi)} a contesté un remboursement déclaré`);
-    res.redirect(`/dettes/${req.params.id}`);
+    try {
+      contesterRemboursement(db, req.params.id!, moi, req.params.eventId!, (req.body as Record<string, string>).motif ?? "");
+      notifierAutrePartie(db, req.params.id!, moi, `${nomDe(db, moi)} a contesté un remboursement déclaré`);
+      res.redirect(`/dettes/${req.params.id}`);
+    } catch (e) {
+      if (e instanceof TransitionInvalideError) {
+        res.status(400).send(e.message);
+      } else {
+        throw e;
+      }
+    }
   });
   r.post("/dettes/:id/remboursements/:eventId/annuler", (req, res) => {
     const moi = exigerConnexion(db, req, res);
     if (!moi) return;
-    annulerRemboursement(db, req.params.id!, moi, req.params.eventId!);
-    notifierAutrePartie(db, req.params.id!, moi, `${nomDe(db, moi)} a retiré une déclaration de remboursement`);
-    res.redirect(`/dettes/${req.params.id}`);
+    try {
+      annulerRemboursement(db, req.params.id!, moi, req.params.eventId!);
+      notifierAutrePartie(db, req.params.id!, moi, `${nomDe(db, moi)} a retiré une déclaration de remboursement`);
+      res.redirect(`/dettes/${req.params.id}`);
+    } catch (e) {
+      if (e instanceof TransitionInvalideError) {
+        res.status(400).send(e.message);
+      } else {
+        throw e;
+      }
+    }
   });
 
   r.get("/dettes/:id/export", (req, res) => {
