@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import type { Request, Response } from "express";
 import type { PersonneId } from "../domain/types.js";
+import { estAdmin } from "../domain/personnes.js";
 
 const COOKIE = "madette_session";
 
@@ -26,6 +27,17 @@ export function exigerConnexion(db: Database.Database, req: Request, res: Respon
   const id = personneConnectee(db, req);
   if (!id) {
     res.redirect(`/connexion?retour=${encodeURIComponent(req.originalUrl)}`);
+    return undefined;
+  }
+  return id;
+}
+
+/** Comme exigerConnexion, mais réserve la route aux comptes marqués est_admin. */
+export function exigerAdmin(db: Database.Database, req: Request, res: Response): PersonneId | undefined {
+  const id = exigerConnexion(db, req, res);
+  if (!id) return undefined;
+  if (!estAdmin(db, id)) {
+    res.status(403).send("Accès réservé aux comptes admin");
     return undefined;
   }
   return id;

@@ -13,6 +13,16 @@ export interface Personne {
   username: string | null;
 }
 
+export interface PersonneAdmin {
+  id: PersonneId;
+  telephone: string;
+  nom: string;
+  username: string | null;
+  creeLe: string;
+  estAdmin: boolean;
+  bloqueeJusqua: string | null;
+}
+
 export class CompteExistantError extends Error {}
 export class MotDePasseInvalideError extends Error {}
 export class CompteInconnuError extends Error {}
@@ -55,6 +65,68 @@ export function trouverParTelephone(db: Database.Database, telephone: string): P
 export function trouverParId(db: Database.Database, id: PersonneId): Personne | undefined {
   const ligne = db.prepare("SELECT id, telephone, nom, username FROM personnes WHERE id = ?").get(id);
   return ligne ? ligneVersPersonne(ligne) : undefined;
+}
+
+export function estAdmin(db: Database.Database, id: PersonneId): boolean {
+  const ligne = db.prepare("SELECT est_admin FROM personnes WHERE id = ?").get(id) as { est_admin: number } | undefined;
+  return ligne?.est_admin === 1;
+}
+
+export function marquerAdmin(db: Database.Database, id: PersonneId): void {
+  db.prepare("UPDATE personnes SET est_admin = 1 WHERE id = ?").run(id);
+}
+
+/** Vue de support pour l'admin — jamais de hash ni de réponse secrète. */
+export function listerToutesPersonnes(db: Database.Database): PersonneAdmin[] {
+  const lignes = db
+    .prepare(
+      "SELECT id, telephone, nom, username, cree_le, est_admin, recuperation_bloquee_jusqua FROM personnes ORDER BY cree_le",
+    )
+    .all() as {
+    id: string;
+    telephone: string;
+    nom: string;
+    username: string | null;
+    cree_le: string;
+    est_admin: number;
+    recuperation_bloquee_jusqua: string | null;
+  }[];
+  return lignes.map((l) => ({
+    id: l.id,
+    telephone: l.telephone,
+    nom: l.nom,
+    username: l.username,
+    creeLe: l.cree_le,
+    estAdmin: l.est_admin === 1,
+    bloqueeJusqua:
+      l.recuperation_bloquee_jusqua && new Date(l.recuperation_bloquee_jusqua).getTime() > Date.now()
+        ? l.recuperation_bloquee_jusqua
+        : null,
+  }));
+}
+
+/**
+ * Réinitialisation par un admin — contourne volontairement la question secrète
+ * (c'est tout le point : aider un ami qui l'a oubliée ou qui est bloqué).
+ */
+export function reinitialiserMotDePasseParAdmin(
+  db: Database.Database,
+  personneId: PersonneId,
+  nouveauMotDePasse: string,
+): void {
+  if (nouveauMotDePasse.length < 8) {
+    throw new MotDePasseInvalideError("Le mot de passe doit faire au moins 8 caractères");
+  }
+  const nouveauHash = hacherSecret(nouveauMotDePasse);
+  db.prepare(
+    "UPDATE personnes SET password_hash = ?, tentatives_recuperation = 0, recuperation_bloquee_jusqua = NULL WHERE id = ?",
+  ).run(nouveauHash, personneId);
+}
+
+export function debloquerRecuperation(db: Database.Database, personneId: PersonneId): void {
+  db.prepare("UPDATE personnes SET tentatives_recuperation = 0, recuperation_bloquee_jusqua = NULL WHERE id = ?").run(
+    personneId,
+  );
 }
 
 /**

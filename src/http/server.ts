@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { ouvrirBase } from "../db/index.js";
 import { configurerWebPush } from "../domain/notifications.js";
+import { routesAdmin } from "./routes/admin.js";
 import { routesAuth } from "./routes/auth.js";
 import { routesDettes } from "./routes/dettes.js";
 import { routesNotifications } from "./routes/notifications.js";
@@ -47,6 +48,7 @@ app.get("/", (_req, res) => res.redirect("/tableau-de-bord"));
 app.use(routesAuth(db));
 app.use(routesDettes(db));
 app.use(routesNotifications(db, vapidPublicKey));
+app.use(routesAdmin(db));
 
 app.listen(PORT, () => {
   console.log(`MaDette V1 — http://localhost:${PORT}`);

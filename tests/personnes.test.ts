@@ -8,7 +8,12 @@ import {
   TropDeTentativesError,
   creerCompte,
   creerOuRecupererPersonne,
+  debloquerRecuperation,
+  estAdmin,
+  listerToutesPersonnes,
+  marquerAdmin,
   reinitialiserMotDePasse,
+  reinitialiserMotDePasseParAdmin,
   trouverParTelephone,
   trouverQuestionSecrete,
   verifierIdentifiants,
@@ -130,5 +135,45 @@ describe("récupération de mot de passe — question personnelle", () => {
     expect(() =>
       reinitialiserMotDePasse(db, { username: "awa", reponseSecrete: "Pichounette", nouveauMotDePasse: "nouveaumdp1" }),
     ).toThrow(TropDeTentativesError);
+  });
+});
+
+describe("support admin", () => {
+  it("marque un compte admin et le reflète dans estAdmin et listerToutesPersonnes", () => {
+    const awa = creerCompte(db, { telephone: "0700000001", nom: "Awa", username: "awa", motDePasse: "motdepasse1", ...ARGS_DE_BASE });
+    expect(estAdmin(db, awa.id)).toBe(false);
+
+    marquerAdmin(db, awa.id);
+
+    expect(estAdmin(db, awa.id)).toBe(true);
+    expect(listerToutesPersonnes(db).find((p) => p.id === awa.id)?.estAdmin).toBe(true);
+  });
+
+  it("réinitialise le mot de passe sans connaître la réponse secrète", () => {
+    const awa = creerCompte(db, { telephone: "0700000001", nom: "Awa", username: "awa", motDePasse: "motdepasse1", ...ARGS_DE_BASE });
+    reinitialiserMotDePasseParAdmin(db, awa.id, "nouveaumdp1");
+    expect(verifierIdentifiants(db, "awa", "motdepasse1")).toBeUndefined();
+    expect(verifierIdentifiants(db, "awa", "nouveaumdp1")?.nom).toBe("Awa");
+  });
+
+  it("refuse un mot de passe trop court même venant d'un admin", () => {
+    const awa = creerCompte(db, { telephone: "0700000001", nom: "Awa", username: "awa", motDePasse: "motdepasse1", ...ARGS_DE_BASE });
+    expect(() => reinitialiserMotDePasseParAdmin(db, awa.id, "court")).toThrow(MotDePasseInvalideError);
+  });
+
+  it("débloque une récupération bloquée et remet les tentatives à zéro", () => {
+    const awa = creerCompte(db, { telephone: "0700000001", nom: "Awa", username: "awa", motDePasse: "motdepasse1", ...ARGS_DE_BASE });
+    for (let i = 0; i < 5; i++) {
+      expect(() =>
+        reinitialiserMotDePasse(db, { username: "awa", reponseSecrete: "mauvaise", nouveauMotDePasse: "nouveaumdp1" }),
+      ).toThrow();
+    }
+    expect(listerToutesPersonnes(db).find((p) => p.id === awa.id)?.bloqueeJusqua).not.toBeNull();
+
+    debloquerRecuperation(db, awa.id);
+
+    expect(listerToutesPersonnes(db).find((p) => p.id === awa.id)?.bloqueeJusqua).toBeNull();
+    reinitialiserMotDePasse(db, { username: "awa", reponseSecrete: "Pichounette", nouveauMotDePasse: "nouveaumdp1" });
+    expect(verifierIdentifiants(db, "awa", "nouveaumdp1")?.nom).toBe("Awa");
   });
 });

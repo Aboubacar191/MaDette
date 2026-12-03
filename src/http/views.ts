@@ -318,10 +318,12 @@ export function vueDashboard(args: {
   accordsConfirmes: number;
   aConfirmer: ItemAConfirmer[];
   accords: AccordLigne[];
+  estAdmin?: boolean;
 }): string {
   return page(
     "Accueil",
     `${topbarAccueil()}
+    ${args.estAdmin ? `<a href="/admin" class="pill-ghost" style="margin-bottom:.6rem; display:inline-block;">Admin</a>` : ""}
     <h1>Bonjour, ${escapeHtml(args.nomPersonne)}</h1>
     <div class="summary-card">
       <div class="eyebrow">Le point entre amis</div>
@@ -456,6 +458,97 @@ export function vueNouvelleDette(amis: { nom: string }[]): string {
     maj();
     majChips();
     `,
+  );
+}
+
+export interface MessageSupport {
+  titre: string;
+  texte: string;
+}
+
+export function vueAdmin(a: {
+  personnes: {
+    id: string;
+    nom: string;
+    username: string | null;
+    telephone: string;
+    creeLe: string;
+    estAdmin: boolean;
+    bloqueeJusqua: string | null;
+  }[];
+  dettes: {
+    id: string;
+    preteurNom: string;
+    emprunteurNom: string;
+    montant: number;
+    soldeRestant: number;
+    etat: string;
+    description: string;
+  }[];
+  messageSupport?: MessageSupport;
+}): string {
+  const badgeEtat = (etat: string) => {
+    const classe = etat === "ACTIVE" || etat === "SOLDEE" ? "badge-active" : etat === "LITIGE" ? "badge-dispute" : "badge-pending";
+    return `<span class="badge ${classe}">${escapeHtml(etat)}</span>`;
+  };
+
+  const personnesHtml = a.personnes
+    .map((p) => {
+      const badges = [
+        p.estAdmin ? `<span class="badge badge-active">admin</span>` : "",
+        p.bloqueeJusqua ? `<span class="badge badge-dispute">bloqué</span>` : "",
+        !p.username ? `<span class="badge badge-pending">fantôme</span>` : "",
+      ].join(" ");
+      const actions = p.username
+        ? `<form method="post" action="/admin/personnes/${p.id}/reinitialiser-mot-de-passe" style="display:inline;">
+             <button type="submit" class="btn btn-secondary btn-sm">Réinitialiser le mot de passe</button>
+           </form>${
+             p.bloqueeJusqua
+               ? `<form method="post" action="/admin/personnes/${p.id}/debloquer-recuperation" style="display:inline;">
+                    <button type="submit" class="btn btn-secondary btn-sm">Débloquer la récupération</button>
+                  </form>`
+               : ""
+           }`
+        : "";
+      return `<div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:baseline;">
+          <strong>${escapeHtml(p.nom)}</strong>
+          <span>${badges}</span>
+        </div>
+        <p class="muted" style="margin:.3rem 0;">${p.username ? "@" + escapeHtml(p.username) : "pas encore inscrit"} · ${escapeHtml(p.telephone)}</p>
+        <p class="muted" style="margin:0;">Créé le ${fmtHistDate(p.creeLe)}</p>
+        ${actions}
+      </div>`;
+    })
+    .join("");
+
+  const dettesHtml = a.dettes
+    .map(
+      (d) => `<div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:baseline;">
+          <strong>${escapeHtml(d.preteurNom)} → ${escapeHtml(d.emprunteurNom)}</strong>
+          ${badgeEtat(d.etat)}
+        </div>
+        <p class="muted" style="margin:.3rem 0;">${fmt(d.montant)} FCFA${d.description ? " · " + escapeHtml(d.description) : ""}</p>
+        <p class="muted" style="margin:0;">Solde restant : ${fmt(d.soldeRestant)} FCFA</p>
+      </div>`,
+    )
+    .join("");
+
+  return page(
+    "Admin",
+    `${topbarRetour("/tableau-de-bord")}
+    <h1>Admin</h1>
+    <p class="lede">Supervision — lecture et support de compte.</p>
+    ${
+      a.messageSupport
+        ? `<div class="confirm-box"><strong>${escapeHtml(a.messageSupport.titre)}</strong>${escapeHtml(a.messageSupport.texte)}</div>`
+        : ""
+    }
+    <h2>Comptes (${a.personnes.length})</h2>
+    ${personnesHtml || `<p class="muted">Aucun compte.</p>`}
+    <h2>Dettes (${a.dettes.length})</h2>
+    ${dettesHtml || `<p class="muted">Aucune dette.</p>`}`,
   );
 }
 

@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS personnes (
   reponse_secrete_hash TEXT,
   tentatives_recuperation INTEGER NOT NULL DEFAULT 0,
   recuperation_bloquee_jusqua TEXT,
-  cree_le TEXT NOT NULL
+  cree_le TEXT NOT NULL,
+  est_admin INTEGER NOT NULL DEFAULT 0
 );
 
 -- Journal d'événements append-only, chaîné par hash (livrable 2 §2.4, livrable 3 §2-3).

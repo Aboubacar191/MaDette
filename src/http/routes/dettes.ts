@@ -1,7 +1,7 @@
 import { Router } from "express";
 import type Database from "better-sqlite3";
 import { montant, type EventRecord, type PersonneId } from "../../domain/types.js";
-import { creerOuRecupererPersonne } from "../../domain/personnes.js";
+import { creerOuRecupererPersonne, estAdmin } from "../../domain/personnes.js";
 import {
   accepterContreProposition,
   annulerDette,
@@ -222,6 +222,7 @@ export function routesDettes(db: Database.Database): Router {
         accordsConfirmes,
         aConfirmer,
         accords,
+        estAdmin: estAdmin(db, moi),
       }),
     );
   });
