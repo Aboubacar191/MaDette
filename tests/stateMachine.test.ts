@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   accepterContreProposition,
   annulerDette,
+  annulerParAdmin,
   chargerDette,
   confirmerDette,
   confirmerRemboursement,
@@ -56,6 +57,51 @@ describe("scénario doré 1 — proposer puis confirmer", () => {
       description: "",
     });
     expect(() => confirmerDette(db, detteId, AWA)).toThrow(TransitionInvalideError);
+  });
+});
+
+describe("annulation par le support (admin)", () => {
+  const SUPPORT = "admin";
+
+  it("annule une requête PROPOSEE même si l'admin n'est l'auteur ni d'une partie ni de l'autre", () => {
+    const detteId = proposerDette(db, {
+      auteurId: AWA,
+      preteurId: AWA,
+      emprunteurId: FATOU,
+      montant: montant(15_000),
+      description: "",
+    });
+    annulerParAdmin(db, detteId, SUPPORT);
+    const d = chargerDette(db, detteId);
+    expect(d.etat).toBe("ANNULEE");
+    // L'événement est tracé comme venant du support, pas de l'une des deux parties.
+    expect(d.evenements[d.evenements.length - 1]!.auteurId).toBe(SUPPORT);
+    expect(d.evenements[d.evenements.length - 1]!.payload.parAdmin).toBe(true);
+  });
+
+  it("annule aussi une requête CONTESTEE", () => {
+    const detteId = proposerDette(db, {
+      auteurId: AWA,
+      preteurId: AWA,
+      emprunteurId: FATOU,
+      montant: montant(15_000),
+      description: "",
+    });
+    contesterDette(db, detteId, FATOU, "pas d'accord sur le montant");
+    annulerParAdmin(db, detteId, SUPPORT);
+    expect(chargerDette(db, detteId).etat).toBe("ANNULEE");
+  });
+
+  it("refuse d'annuler une dette déjà ACTIVE — ce n'est plus une requête en attente", () => {
+    const detteId = proposerDette(db, {
+      auteurId: AWA,
+      preteurId: AWA,
+      emprunteurId: FATOU,
+      montant: montant(15_000),
+      description: "",
+    });
+    confirmerDette(db, detteId, FATOU);
+    expect(() => annulerParAdmin(db, detteId, SUPPORT)).toThrow(TransitionInvalideError);
   });
 });
 

@@ -241,6 +241,18 @@ export function annulerDette(db: Database.Database, detteId: DetteId, auteurId: 
   ajouterEvenement(db, { detteId, type: "DETTE_ANNULEE", auteurId, payload: {} });
 }
 
+/**
+ * Annulation par le support (admin) — contourne volontairement la garde
+ * "seul l'auteur de la proposition" : c'est tout le point, débloquer une
+ * requête que ni l'un ni l'autre ne fait avancer. payload.parAdmin distingue
+ * cette annulation d'un retrait volontaire pour l'affichage (livrable admin).
+ */
+export function annulerParAdmin(db: Database.Database, detteId: DetteId, adminId: PersonneId) {
+  const d = chargerDette(db, detteId);
+  exigerEtat(d, ["PROPOSEE", "CONTESTEE"], "Annuler la dette (support)");
+  ajouterEvenement(db, { detteId, type: "DETTE_ANNULEE", auteurId: adminId, payload: { parAdmin: true } });
+}
+
 // ---------------------------------------------------------------------------
 // Commandes — contre-proposition
 // ---------------------------------------------------------------------------

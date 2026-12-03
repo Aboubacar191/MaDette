@@ -129,6 +129,37 @@ export function debloquerRecuperation(db: Database.Database, personneId: Personn
   );
 }
 
+/** Correction par le support (coquille de nom, mauvais numéro, etc.) — mêmes règles d'unicité qu'à l'inscription. */
+export function modifierPersonneParAdmin(
+  db: Database.Database,
+  personneId: PersonneId,
+  args: { nom: string; telephone: string; username: string | null },
+): void {
+  if (!args.nom.trim() || !args.telephone.trim()) {
+    throw new MotDePasseInvalideError("Le nom et le téléphone sont requis");
+  }
+  const telephonePrise = db
+    .prepare("SELECT id FROM personnes WHERE telephone = ? AND id != ?")
+    .get(args.telephone, personneId);
+  if (telephonePrise) {
+    throw new CompteExistantError("Ce numéro de téléphone est déjà utilisé par un autre compte");
+  }
+  if (args.username) {
+    const usernamePris = db
+      .prepare("SELECT id FROM personnes WHERE username = ? AND id != ?")
+      .get(args.username, personneId);
+    if (usernamePris) {
+      throw new CompteExistantError("Ce nom d'utilisateur est déjà pris");
+    }
+  }
+  db.prepare("UPDATE personnes SET nom = ?, telephone = ?, username = ? WHERE id = ?").run(
+    args.nom,
+    args.telephone,
+    args.username,
+    personneId,
+  );
+}
+
 /**
  * Crée un contact « fantôme » (sans identifiants, ne peut pas se connecter) —
  * utilisé quand on invite quelqu'un qui n'a pas encore de compte. La personne

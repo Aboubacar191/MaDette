@@ -466,7 +466,98 @@ export interface MessageSupport {
   texte: string;
 }
 
-export function vueAdmin(a: {
+// Les vues admin ne réutilisent pas page()/.page (plafonné à 480px, pensé mobile) :
+// c'est un outil interne, utilisé sur PC, qui mérite une mise en page large avec
+// barre latérale plutôt que la colonne étroite de l'appli pour les amis.
+const CSS_ADMIN = `
+.admin-shell{display:flex; min-height:100vh; align-items:stretch;}
+.admin-sidebar{width:230px; flex-shrink:0; background:var(--card); border-right:1px solid var(--border); padding:1.5rem 1.2rem; display:flex; flex-direction:column;}
+.admin-sidebar .wordmark{font-size:1.05rem; font-weight:800; margin-bottom:.1rem; display:block;}
+.admin-sidebar .eyebrow{font-size:.68rem; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); margin-bottom:1.8rem; display:block;}
+.admin-nav{display:flex; flex-direction:column; gap:.2rem; flex:1;}
+.admin-nav a{padding:.65rem .9rem; border-radius:10px; color:var(--ink); text-decoration:none; font-weight:600; font-size:.92rem;}
+.admin-nav a:hover{background:var(--bg);}
+.admin-nav a.active{background:var(--green); color:var(--on-green);}
+.admin-main{flex:1; padding:2.2rem 2.8rem; max-width:1200px; min-width:0;}
+.admin-main h1{font-size:1.6rem; margin:0 0 .3rem;}
+.admin-main .btn{width:auto; display:inline-block; margin-top:0;}
+.admin-main .card{max-width:520px;}
+.admin-table-wrap{overflow-x:auto; border:1px solid var(--border); border-radius:14px;}
+.admin-table{width:100%; border-collapse:collapse; font-size:.9rem; background:var(--card);}
+.admin-table th{text-align:left; font-size:.72rem; text-transform:uppercase; letter-spacing:.05em; color:var(--ink-soft); padding:.7rem .9rem; border-bottom:1px solid var(--border); white-space:nowrap;}
+.admin-table td{padding:.75rem .9rem; border-bottom:1px solid var(--border); vertical-align:middle;}
+.admin-table tr:last-child td{border-bottom:none;}
+.admin-table tbody tr:hover td{background:var(--bg);}
+.admin-table a{color:var(--ink); font-weight:600; text-decoration:none;}
+.admin-table a:hover{text-decoration:underline;}
+.admin-form-row{display:flex; gap:1rem; flex-wrap:wrap;}
+.admin-form-row > div{flex:1; min-width:180px;}
+.admin-actions{display:flex; gap:.6rem; flex-wrap:wrap; margin-top:.8rem;}
+.admin-actions form{margin:0;}
+.admin-section{margin-top:2.2rem;}
+.admin-section h2{font-size:1rem; margin:0 0 .8rem;}
+.dette-bloc{background:var(--card); border:1px solid var(--border); border-radius:14px; padding:1.1rem 1.2rem; margin-bottom:.9rem;}
+.timeline{list-style:none; margin:.7rem 0 0; padding:0;}
+.timeline li{padding:.45rem 0; border-top:1px solid var(--border); font-size:.86rem; display:flex; justify-content:space-between; gap:1rem;}
+.timeline li:first-child{border-top:none;}
+.timeline .date{color:var(--ink-soft); font-size:.78rem; white-space:nowrap;}
+@media (max-width: 760px){
+  .admin-shell{flex-direction:column;}
+  .admin-sidebar{width:100%; flex-direction:row; align-items:center; gap:1rem; padding:1rem;}
+  .admin-sidebar .eyebrow{display:none;}
+  .admin-nav{flex-direction:row;}
+  .admin-main{padding:1.5rem 1.2rem;}
+}
+`;
+
+function pageAdmin(titre: string, navActif: "comptes" | "dettes", corps: string): string {
+  return `<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${titre} — Admin MaDette</title>
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<style>${CSS}${CSS_ADMIN}</style>
+</head>
+<body>
+<div class="admin-shell">
+  <aside class="admin-sidebar">
+    <span class="wordmark">MaDette</span>
+    <span class="eyebrow">Admin</span>
+    <nav class="admin-nav">
+      <a href="/admin/comptes" class="${navActif === "comptes" ? "active" : ""}">Comptes</a>
+      <a href="/admin/dettes" class="${navActif === "dettes" ? "active" : ""}">Dettes</a>
+    </nav>
+    <a href="/tableau-de-bord" class="pill-ghost" style="text-align:center;">&lsaquo; Retour à l'appli</a>
+  </aside>
+  <main class="admin-main">${corps}</main>
+</div>
+</body>
+</html>`;
+}
+
+function messageSupportHtml(m?: MessageSupport): string {
+  if (!m) return "";
+  return `<div class="confirm-box"><strong>${escapeHtml(m.titre)}</strong>${escapeHtml(m.texte)}</div>`;
+}
+
+function badgesCompte(p: { estAdmin: boolean; bloqueeJusqua: string | null; username: string | null }): string {
+  return [
+    p.estAdmin ? `<span class="badge badge-active">admin</span>` : "",
+    p.bloqueeJusqua ? `<span class="badge badge-dispute">bloqué</span>` : "",
+    !p.username ? `<span class="badge badge-pending">fantôme</span>` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function badgeEtatDette(etat: string): string {
+  const classe = etat === "ACTIVE" || etat === "SOLDEE" ? "badge-active" : etat === "LITIGE" ? "badge-dispute" : "badge-pending";
+  return `<span class="badge ${classe}">${escapeHtml(etat)}</span>`;
+}
+
+export function vueAdminComptes(a: {
   personnes: {
     id: string;
     nom: string;
@@ -476,6 +567,131 @@ export function vueAdmin(a: {
     estAdmin: boolean;
     bloqueeJusqua: string | null;
   }[];
+  messageSupport?: MessageSupport;
+}): string {
+  const lignes = a.personnes
+    .map(
+      (p) => `<tr>
+        <td><a href="/admin/comptes/${p.id}">${escapeHtml(p.nom)}</a></td>
+        <td>${p.username ? "@" + escapeHtml(p.username) : "—"}</td>
+        <td>${escapeHtml(p.telephone)}</td>
+        <td>${fmtHistDate(p.creeLe)}</td>
+        <td>${badgesCompte(p) || "—"}</td>
+      </tr>`,
+    )
+    .join("");
+
+  return pageAdmin(
+    "Comptes",
+    "comptes",
+    `<h1>Comptes</h1>
+    <p class="lede">${a.personnes.length} compte${a.personnes.length === 1 ? "" : "s"}.</p>
+    ${messageSupportHtml(a.messageSupport)}
+    <div class="admin-table-wrap">
+      <table class="admin-table">
+        <thead><tr><th>Nom</th><th>Identifiant</th><th>Téléphone</th><th>Créé le</th><th>Statut</th></tr></thead>
+        <tbody>${lignes || `<tr><td colspan="5" class="muted">Aucun compte.</td></tr>`}</tbody>
+      </table>
+    </div>`,
+  );
+}
+
+export function vueAdminCompteDetail(a: {
+  personne: {
+    id: string;
+    nom: string;
+    username: string | null;
+    telephone: string;
+    creeLe: string;
+    estAdmin: boolean;
+    bloqueeJusqua: string | null;
+  };
+  dettes: {
+    id: string;
+    autreNom: string;
+    role: "prêteur" | "emprunteur";
+    montant: number;
+    soldeRestant: number;
+    etat: string;
+    description: string;
+    historique: { texte: string; date: string }[];
+  }[];
+  messageSupport?: MessageSupport;
+}): string {
+  const p = a.personne;
+  const dettesHtml = a.dettes
+    .map((d) => {
+      const annulable = d.etat === "PROPOSEE" || d.etat === "CONTESTEE";
+      const timeline = d.historique
+        .map((h) => `<li><span>${escapeHtml(h.texte)}</span><span class="date">${escapeHtml(h.date)}</span></li>`)
+        .join("");
+      return `<div class="dette-bloc">
+        <div style="display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:.5rem;">
+          <strong>${escapeHtml(p.nom)} (${d.role}) &harr; ${escapeHtml(d.autreNom)}</strong>
+          ${badgeEtatDette(d.etat)}
+        </div>
+        <p class="muted" style="margin:.3rem 0;">${fmt(d.montant)} FCFA${d.description ? " · " + escapeHtml(d.description) : ""} · solde restant ${fmt(d.soldeRestant)} FCFA</p>
+        <ul class="timeline">${timeline}</ul>
+        ${
+          annulable
+            ? `<form method="post" action="/admin/dettes/${d.id}/annuler" class="admin-actions" onsubmit="return confirm('Annuler cette requête ? Les deux parties seront notifiées.');">
+                 <button type="submit" class="btn btn-danger btn-sm">Annuler cette requête (support)</button>
+               </form>`
+            : ""
+        }
+      </div>`;
+    })
+    .join("");
+
+  return pageAdmin(
+    p.nom,
+    "comptes",
+    `<p class="muted" style="margin-bottom:.3rem;"><a href="/admin/comptes">&lsaquo; Tous les comptes</a></p>
+    <h1>${escapeHtml(p.nom)}</h1>
+    <p class="lede">${badgesCompte(p) || "Compte standard"} · créé le ${fmtHistDate(p.creeLe)}</p>
+    ${messageSupportHtml(a.messageSupport)}
+
+    <div class="admin-section">
+      <h2>Informations</h2>
+      <form method="post" action="/admin/comptes/${p.id}/modifier" class="card">
+        <div class="admin-form-row">
+          <div><label for="nom">Nom</label><input id="nom" name="nom" value="${escapeHtml(p.nom)}" required></div>
+          <div><label for="telephone">Téléphone</label><input id="telephone" name="telephone" value="${escapeHtml(p.telephone)}" required></div>
+        </div>
+        <label for="username">Nom d'utilisateur</label>
+        <input id="username" name="username" value="${p.username ? escapeHtml(p.username) : ""}" placeholder="aucun (contact fantôme)">
+        <button type="submit" class="btn btn-primary btn-sm">Enregistrer</button>
+      </form>
+    </div>
+
+    <div class="admin-section">
+      <h2>Support</h2>
+      <div class="admin-actions">
+        ${
+          p.username
+            ? `<form method="post" action="/admin/comptes/${p.id}/reinitialiser-mot-de-passe">
+                 <button type="submit" class="btn btn-secondary btn-sm">Réinitialiser le mot de passe</button>
+               </form>`
+            : `<p class="muted">Pas encore de compte — rien à réinitialiser.</p>`
+        }
+        ${
+          p.bloqueeJusqua
+            ? `<form method="post" action="/admin/comptes/${p.id}/debloquer-recuperation">
+                 <button type="submit" class="btn btn-secondary btn-sm">Débloquer la récupération</button>
+               </form>`
+            : ""
+        }
+      </div>
+    </div>
+
+    <div class="admin-section">
+      <h2>Historique (${a.dettes.length} dette${a.dettes.length === 1 ? "" : "s"})</h2>
+      ${dettesHtml || `<p class="muted">Aucune dette.</p>`}
+    </div>`,
+  );
+}
+
+export function vueAdminDettes(a: {
   dettes: {
     id: string;
     preteurNom: string;
@@ -487,68 +703,38 @@ export function vueAdmin(a: {
   }[];
   messageSupport?: MessageSupport;
 }): string {
-  const badgeEtat = (etat: string) => {
-    const classe = etat === "ACTIVE" || etat === "SOLDEE" ? "badge-active" : etat === "LITIGE" ? "badge-dispute" : "badge-pending";
-    return `<span class="badge ${classe}">${escapeHtml(etat)}</span>`;
-  };
-
-  const personnesHtml = a.personnes
-    .map((p) => {
-      const badges = [
-        p.estAdmin ? `<span class="badge badge-active">admin</span>` : "",
-        p.bloqueeJusqua ? `<span class="badge badge-dispute">bloqué</span>` : "",
-        !p.username ? `<span class="badge badge-pending">fantôme</span>` : "",
-      ].join(" ");
-      const actions = p.username
-        ? `<form method="post" action="/admin/personnes/${p.id}/reinitialiser-mot-de-passe" style="display:inline;">
-             <button type="submit" class="btn btn-secondary btn-sm">Réinitialiser le mot de passe</button>
-           </form>${
-             p.bloqueeJusqua
-               ? `<form method="post" action="/admin/personnes/${p.id}/debloquer-recuperation" style="display:inline;">
-                    <button type="submit" class="btn btn-secondary btn-sm">Débloquer la récupération</button>
-                  </form>`
-               : ""
-           }`
-        : "";
-      return `<div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:baseline;">
-          <strong>${escapeHtml(p.nom)}</strong>
-          <span>${badges}</span>
-        </div>
-        <p class="muted" style="margin:.3rem 0;">${p.username ? "@" + escapeHtml(p.username) : "pas encore inscrit"} · ${escapeHtml(p.telephone)}</p>
-        <p class="muted" style="margin:0;">Créé le ${fmtHistDate(p.creeLe)}</p>
-        ${actions}
-      </div>`;
+  const lignes = a.dettes
+    .map((d) => {
+      const annulable = d.etat === "PROPOSEE" || d.etat === "CONTESTEE";
+      return `<tr>
+        <td>${escapeHtml(d.preteurNom)} &rarr; ${escapeHtml(d.emprunteurNom)}</td>
+        <td>${fmt(d.montant)} FCFA</td>
+        <td>${fmt(d.soldeRestant)} FCFA</td>
+        <td>${badgeEtatDette(d.etat)}</td>
+        <td>${d.description ? escapeHtml(d.description) : "—"}</td>
+        <td>${
+          annulable
+            ? `<form method="post" action="/admin/dettes/${d.id}/annuler" onsubmit="return confirm('Annuler cette requête ? Les deux parties seront notifiées.');">
+                 <button type="submit" class="btn btn-danger btn-sm">Annuler</button>
+               </form>`
+            : "—"
+        }</td>
+      </tr>`;
     })
     .join("");
 
-  const dettesHtml = a.dettes
-    .map(
-      (d) => `<div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:baseline;">
-          <strong>${escapeHtml(d.preteurNom)} → ${escapeHtml(d.emprunteurNom)}</strong>
-          ${badgeEtat(d.etat)}
-        </div>
-        <p class="muted" style="margin:.3rem 0;">${fmt(d.montant)} FCFA${d.description ? " · " + escapeHtml(d.description) : ""}</p>
-        <p class="muted" style="margin:0;">Solde restant : ${fmt(d.soldeRestant)} FCFA</p>
-      </div>`,
-    )
-    .join("");
-
-  return page(
-    "Admin",
-    `${topbarRetour("/tableau-de-bord")}
-    <h1>Admin</h1>
-    <p class="lede">Supervision — lecture et support de compte.</p>
-    ${
-      a.messageSupport
-        ? `<div class="confirm-box"><strong>${escapeHtml(a.messageSupport.titre)}</strong>${escapeHtml(a.messageSupport.texte)}</div>`
-        : ""
-    }
-    <h2>Comptes (${a.personnes.length})</h2>
-    ${personnesHtml || `<p class="muted">Aucun compte.</p>`}
-    <h2>Dettes (${a.dettes.length})</h2>
-    ${dettesHtml || `<p class="muted">Aucune dette.</p>`}`,
+  return pageAdmin(
+    "Dettes",
+    "dettes",
+    `<h1>Dettes</h1>
+    <p class="lede">${a.dettes.length} dette${a.dettes.length === 1 ? "" : "s"}.</p>
+    ${messageSupportHtml(a.messageSupport)}
+    <div class="admin-table-wrap">
+      <table class="admin-table">
+        <thead><tr><th>Dette</th><th>Montant</th><th>Solde restant</th><th>État</th><th>Description</th><th>Action</th></tr></thead>
+        <tbody>${lignes || `<tr><td colspan="6" class="muted">Aucune dette.</td></tr>`}</tbody>
+      </table>
+    </div>`,
   );
 }
 

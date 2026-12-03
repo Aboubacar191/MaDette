@@ -12,6 +12,7 @@ import {
   estAdmin,
   listerToutesPersonnes,
   marquerAdmin,
+  modifierPersonneParAdmin,
   reinitialiserMotDePasse,
   reinitialiserMotDePasseParAdmin,
   trouverParTelephone,
@@ -175,5 +176,36 @@ describe("support admin", () => {
     expect(listerToutesPersonnes(db).find((p) => p.id === awa.id)?.bloqueeJusqua).toBeNull();
     reinitialiserMotDePasse(db, { username: "awa", reponseSecrete: "Pichounette", nouveauMotDePasse: "nouveaumdp1" });
     expect(verifierIdentifiants(db, "awa", "nouveaumdp1")?.nom).toBe("Awa");
+  });
+
+  it("corrige le nom, le téléphone et le username d'un compte", () => {
+    const awa = creerCompte(db, { telephone: "0700000001", nom: "Awa", username: "awa", motDePasse: "motdepasse1", ...ARGS_DE_BASE });
+    modifierPersonneParAdmin(db, awa.id, { nom: "Awa K.", telephone: "0700000099", username: "awak" });
+    const relue = listerToutesPersonnes(db).find((p) => p.id === awa.id)!;
+    expect(relue.nom).toBe("Awa K.");
+    expect(relue.telephone).toBe("0700000099");
+    expect(relue.username).toBe("awak");
+  });
+
+  it("refuse un téléphone déjà utilisé par un autre compte", () => {
+    const awa = creerCompte(db, { telephone: "0700000001", nom: "Awa", username: "awa", motDePasse: "motdepasse1", ...ARGS_DE_BASE });
+    creerCompte(db, { telephone: "0700000002", nom: "Fatou", username: "fatou", motDePasse: "motdepasse1", ...ARGS_DE_BASE });
+    expect(() =>
+      modifierPersonneParAdmin(db, awa.id, { nom: "Awa", telephone: "0700000002", username: "awa" }),
+    ).toThrow(CompteExistantError);
+  });
+
+  it("refuse un username déjà pris par un autre compte", () => {
+    const awa = creerCompte(db, { telephone: "0700000001", nom: "Awa", username: "awa", motDePasse: "motdepasse1", ...ARGS_DE_BASE });
+    creerCompte(db, { telephone: "0700000002", nom: "Fatou", username: "fatou", motDePasse: "motdepasse1", ...ARGS_DE_BASE });
+    expect(() =>
+      modifierPersonneParAdmin(db, awa.id, { nom: "Awa", telephone: "0700000001", username: "fatou" }),
+    ).toThrow(CompteExistantError);
+  });
+
+  it("peut remettre un compte en contact fantôme en effaçant son username", () => {
+    const awa = creerCompte(db, { telephone: "0700000001", nom: "Awa", username: "awa", motDePasse: "motdepasse1", ...ARGS_DE_BASE });
+    modifierPersonneParAdmin(db, awa.id, { nom: "Awa", telephone: "0700000001", username: null });
+    expect(listerToutesPersonnes(db).find((p) => p.id === awa.id)?.username).toBeNull();
   });
 });
