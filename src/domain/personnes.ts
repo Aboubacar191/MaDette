@@ -161,6 +161,31 @@ export function modifierPersonneParAdmin(
 }
 
 /**
+ * Supprime un compte — au sens où la personne retrouve l'état « fantôme » :
+ * identifiants et récupération effacés, sessions et abonnements push coupés.
+ * Jamais de suppression de la ligne `personnes` elle-même : son id reste la clé
+ * utilisée par toutes les dettes déjà notées avec elle (journal append-only,
+ * livrable 3 §2), et l'autre partie doit continuer à voir son historique
+ * correctement attribué. Si la personne revient, elle réclame le même profil
+ * en se réinscrivant avec le même numéro (voir `creerCompte`).
+ */
+export function supprimerCompteParAdmin(db: Database.Database, personneId: PersonneId): void {
+  db.prepare(
+    `UPDATE personnes SET
+       username = NULL,
+       password_hash = NULL,
+       question_secrete = NULL,
+       reponse_secrete_hash = NULL,
+       tentatives_recuperation = 0,
+       recuperation_bloquee_jusqua = NULL,
+       est_admin = 0
+     WHERE id = ?`,
+  ).run(personneId);
+  db.prepare("DELETE FROM sessions WHERE personne_id = ?").run(personneId);
+  db.prepare("DELETE FROM push_subscriptions WHERE personne_id = ?").run(personneId);
+}
+
+/**
  * Crée un contact « fantôme » (sans identifiants, ne peut pas se connecter) —
  * utilisé quand on invite quelqu'un qui n'a pas encore de compte. La personne
  * réclame ce profil plus tard en s'inscrivant avec le même numéro (voir `creerCompte`).

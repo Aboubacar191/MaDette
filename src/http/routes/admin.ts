@@ -11,6 +11,7 @@ import {
   listerToutesPersonnes,
   modifierPersonneParAdmin,
   reinitialiserMotDePasseParAdmin,
+  supprimerCompteParAdmin,
   trouverParId,
 } from "../../domain/personnes.js";
 import { exigerAdmin } from "../session.js";
@@ -117,7 +118,12 @@ function toutesLesDettes(db: Database.Database) {
 export function routesAdmin(db: Database.Database): Router {
   const r = Router();
 
-  function envoyerDetailCompte(res: import("express").Response, personneId: string, messageSupport?: MessageSupport) {
+  function envoyerDetailCompte(
+    res: import("express").Response,
+    moi: string,
+    personneId: string,
+    messageSupport?: MessageSupport,
+  ) {
     const personne = listerToutesPersonnes(db).find((p) => p.id === personneId);
     if (!personne) {
       res.status(404).send("Compte introuvable");
@@ -126,6 +132,7 @@ export function routesAdmin(db: Database.Database): Router {
     res.send(
       vueAdminCompteDetail({
         personne,
+        estMoi: personneId === moi,
         dettes: dettesDeAvecHistorique(db, personneId),
         ...(messageSupport ? { messageSupport } : {}),
       }),
@@ -147,7 +154,7 @@ export function routesAdmin(db: Database.Database): Router {
   r.get("/admin/comptes/:id", (req, res) => {
     const moi = exigerAdmin(db, req, res);
     if (!moi) return;
-    envoyerDetailCompte(res, req.params.id!);
+    envoyerDetailCompte(res, moi, req.params.id!);
   });
 
   r.post("/admin/comptes/:id/modifier", (req, res) => {
@@ -176,7 +183,7 @@ export function routesAdmin(db: Database.Database): Router {
     }
     const nouveauMotDePasse = randomBytes(9).toString("base64url");
     reinitialiserMotDePasseParAdmin(db, cible.id, nouveauMotDePasse);
-    envoyerDetailCompte(res, cible.id, {
+    envoyerDetailCompte(res, moi, cible.id, {
       titre: `Nouveau mot de passe pour ${cible.nom} (@${cible.username})`,
       texte: `${nouveauMotDePasse} — communique-le-lui directement, il ne sera plus jamais affiché.`,
     });
@@ -192,6 +199,25 @@ export function routesAdmin(db: Database.Database): Router {
     }
     debloquerRecuperation(db, cible.id);
     res.redirect(`/admin/comptes/${cible.id}`);
+  });
+
+  r.post("/admin/comptes/:id/supprimer", (req, res) => {
+    const moi = exigerAdmin(db, req, res);
+    if (!moi) return;
+    if (req.params.id === moi) {
+      res.status(400).send("Tu ne peux pas supprimer ton propre compte admin");
+      return;
+    }
+    const cible = trouverParId(db, req.params.id!);
+    if (!cible) {
+      res.status(404).send("Compte introuvable");
+      return;
+    }
+    supprimerCompteParAdmin(db, cible.id);
+    envoyerDetailCompte(res, moi, cible.id, {
+      titre: "Compte supprimé",
+      texte: `${cible.nom} ne peut plus se connecter. Son historique de dettes reste visible par l'autre partie.`,
+    });
   });
 
   r.get("/admin/dettes", (req, res) => {
@@ -240,7 +266,7 @@ export function routesAdmin(db: Database.Database): Router {
       notifierPersonne(db, d.emprunteurId, payload).catch(() => {});
       const messageSupport = { titre: "Dette corrigée", texte: "Le litige est résolu, les deux parties ont été notifiées." };
       if (retour) {
-        envoyerDetailCompte(res, retour, messageSupport);
+        envoyerDetailCompte(res, moi, retour, messageSupport);
       } else {
         res.send(vueAdminDettes({ dettes: toutesLesDettes(db), messageSupport }));
       }

@@ -15,6 +15,7 @@ import {
   modifierPersonneParAdmin,
   reinitialiserMotDePasse,
   reinitialiserMotDePasseParAdmin,
+  supprimerCompteParAdmin,
   trouverParTelephone,
   trouverQuestionSecrete,
   verifierIdentifiants,
@@ -207,5 +208,38 @@ describe("support admin", () => {
     const awa = creerCompte(db, { telephone: "0700000001", nom: "Awa", username: "awa", motDePasse: "motdepasse1", ...ARGS_DE_BASE });
     modifierPersonneParAdmin(db, awa.id, { nom: "Awa", telephone: "0700000001", username: null });
     expect(listerToutesPersonnes(db).find((p) => p.id === awa.id)?.username).toBeNull();
+  });
+
+  it("supprime un compte : redevient fantôme, coupe sessions et abonnements push, mais garde l'id et le nom", () => {
+    const awa = creerCompte(db, { telephone: "0700000001", nom: "Awa", username: "awa", motDePasse: "motdepasse1", ...ARGS_DE_BASE });
+    db.prepare("INSERT INTO sessions (token, personne_id, cree_le) VALUES (?, ?, ?)").run("tok1", awa.id, new Date().toISOString());
+    db.prepare(
+      "INSERT INTO push_subscriptions (id, personne_id, endpoint, p256dh, auth, cree_le) VALUES (?, ?, ?, ?, ?, ?)",
+    ).run("sub1", awa.id, "https://push.example/awa", "p", "a", new Date().toISOString());
+
+    supprimerCompteParAdmin(db, awa.id);
+
+    expect(verifierIdentifiants(db, "awa", "motdepasse1")).toBeUndefined();
+    const relue = listerToutesPersonnes(db).find((p) => p.id === awa.id)!;
+    expect(relue.username).toBeNull();
+    expect(relue.nom).toBe("Awa");
+    expect(relue.id).toBe(awa.id);
+    expect(db.prepare("SELECT 1 FROM sessions WHERE personne_id = ?").get(awa.id)).toBeUndefined();
+    expect(db.prepare("SELECT 1 FROM push_subscriptions WHERE personne_id = ?").get(awa.id)).toBeUndefined();
+  });
+
+  it("un compte supprimé peut être réclamé à nouveau avec le même numéro, comme un contact fantôme ordinaire", () => {
+    const awa = creerCompte(db, { telephone: "0700000001", nom: "Awa", username: "awa", motDePasse: "motdepasse1", ...ARGS_DE_BASE });
+    supprimerCompteParAdmin(db, awa.id);
+
+    const reclame = creerCompte(db, {
+      telephone: "0700000001",
+      nom: "Awa K.",
+      username: "awak",
+      motDePasse: "nouveaumdp1",
+      ...ARGS_DE_BASE,
+    });
+    expect(reclame.id).toBe(awa.id);
+    expect(verifierIdentifiants(db, "awak", "nouveaumdp1")?.id).toBe(awa.id);
   });
 });

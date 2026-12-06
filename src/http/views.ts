@@ -606,6 +606,7 @@ export function vueAdminCompteDetail(a: {
     estAdmin: boolean;
     bloqueeJusqua: string | null;
   };
+  estMoi: boolean;
   dettes: {
     id: string;
     autreNom: string;
@@ -698,6 +699,17 @@ export function vueAdminCompteDetail(a: {
         }
       </div>
     </div>
+
+    ${
+      p.username && !a.estMoi
+        ? `<div class="admin-section">
+             <h2 style="color:var(--danger);">Zone dangereuse</h2>
+             <form method="post" action="/admin/comptes/${p.id}/supprimer" onsubmit="return confirm('Supprimer ce compte ? Il ne pourra plus se connecter. Son historique de dettes reste visible par l\\'autre partie.');">
+               <button type="submit" class="btn btn-danger btn-sm">Supprimer ce compte</button>
+             </form>
+           </div>`
+        : ""
+    }
 
     <div class="admin-section">
       <h2>Historique (${a.dettes.length} dette${a.dettes.length === 1 ? "" : "s"})</h2>
