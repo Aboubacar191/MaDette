@@ -613,6 +613,7 @@ export function vueAdminCompteDetail(a: {
     montant: number;
     soldeRestant: number;
     etat: string;
+    incoherenceCalcul: boolean;
     description: string;
     historique: { texte: string; date: string }[];
   }[];
@@ -631,11 +632,25 @@ export function vueAdminCompteDetail(a: {
           ${badgeEtatDette(d.etat)}
         </div>
         <p class="muted" style="margin:.3rem 0;">${fmt(d.montant)} FCFA${d.description ? " · " + escapeHtml(d.description) : ""} · solde restant ${fmt(d.soldeRestant)} FCFA</p>
+        ${
+          d.incoherenceCalcul
+            ? `<p class="muted" style="color:var(--danger);">Incohérence de calcul détectée automatiquement (pas un vrai désaccord entre les deux parties) — corrige le montant total ci-dessous.</p>`
+            : ""
+        }
         <ul class="timeline">${timeline}</ul>
         ${
           annulable
             ? `<form method="post" action="/admin/dettes/${d.id}/annuler" class="admin-actions" onsubmit="return confirm('Annuler cette requête ? Les deux parties seront notifiées.');">
                  <button type="submit" class="btn btn-danger btn-sm">Annuler cette requête (support)</button>
+               </form>`
+            : ""
+        }
+        ${
+          d.etat === "LITIGE"
+            ? `<form method="post" action="/admin/dettes/${d.id}/corriger-montant" class="admin-actions">
+                 <input type="hidden" name="retour" value="${p.id}">
+                 <input type="number" name="nouveauMontant" min="0" step="1" placeholder="Montant total correct" required style="width:200px;">
+                 <button type="submit" class="btn btn-secondary btn-sm">Corriger et résoudre le litige</button>
                </form>`
             : ""
         }
@@ -699,6 +714,7 @@ export function vueAdminDettes(a: {
     montant: number;
     soldeRestant: number;
     etat: string;
+    incoherenceCalcul: boolean;
     description: string;
   }[];
   messageSupport?: MessageSupport;
@@ -706,19 +722,23 @@ export function vueAdminDettes(a: {
   const lignes = a.dettes
     .map((d) => {
       const annulable = d.etat === "PROPOSEE" || d.etat === "CONTESTEE";
+      const action = annulable
+        ? `<form method="post" action="/admin/dettes/${d.id}/annuler" onsubmit="return confirm('Annuler cette requête ? Les deux parties seront notifiées.');">
+             <button type="submit" class="btn btn-danger btn-sm">Annuler</button>
+           </form>`
+        : d.etat === "LITIGE"
+          ? `<form method="post" action="/admin/dettes/${d.id}/corriger-montant" style="display:flex; gap:.4rem;">
+               <input type="number" name="nouveauMontant" min="0" step="1" placeholder="Montant correct" required style="width:140px;">
+               <button type="submit" class="btn btn-secondary btn-sm">Corriger</button>
+             </form>`
+          : "—";
       return `<tr>
-        <td>${escapeHtml(d.preteurNom)} &rarr; ${escapeHtml(d.emprunteurNom)}</td>
+        <td>${escapeHtml(d.preteurNom)} &rarr; ${escapeHtml(d.emprunteurNom)}${d.incoherenceCalcul ? ` <span class="badge badge-dispute">incohérence</span>` : ""}</td>
         <td>${fmt(d.montant)} FCFA</td>
         <td>${fmt(d.soldeRestant)} FCFA</td>
         <td>${badgeEtatDette(d.etat)}</td>
         <td>${d.description ? escapeHtml(d.description) : "—"}</td>
-        <td>${
-          annulable
-            ? `<form method="post" action="/admin/dettes/${d.id}/annuler" onsubmit="return confirm('Annuler cette requête ? Les deux parties seront notifiées.');">
-                 <button type="submit" class="btn btn-danger btn-sm">Annuler</button>
-               </form>`
-            : "—"
-        }</td>
+        <td>${action}</td>
       </tr>`;
     })
     .join("");
@@ -823,6 +843,7 @@ interface VueDetteArgs {
   soldeAffiche: number;
   jeSuisPreteur: boolean;
   jeSuisProposeur: boolean;
+  incoherenceCalcul: boolean;
   lienRappelWhatsapp?: string | undefined;
   lienInvitationWhatsapp?: string | undefined;
   propositionEnCours?: { montant: number; jEnSuisLAuteur: boolean } | undefined;
@@ -878,6 +899,9 @@ export function vueDette(a: VueDetteArgs): string {
       </div>`;
     }
   } else if (a.etat === "CONTESTEE" || a.etat === "LITIGE") {
+    if (a.etat === "LITIGE" && a.incoherenceCalcul) {
+      actions += `<p class="muted">Une incohérence de calcul a été détectée automatiquement sur cette dette (pas un désaccord entre vous deux) — proposez le bon montant total pour la corriger.</p>`;
+    }
     actions += `<div class="card">
       <form method="post" action="/dettes/${a.id}/contre-proposition">
         <label>Proposer un autre montant (FCFA)</label>

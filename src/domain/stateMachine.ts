@@ -104,7 +104,24 @@ export function deriveDette(detteId: DetteId, evenements: EventRecord[]): DetteV
     }
   }
 
-  const soldeRestant = pardonnee ? montant(0) : soldeDette(capitalReference, confirmes);
+  // Un événement déjà dans le journal (append-only, impossible à corriger a posteriori)
+  // peut, en théorie, avoir échappé à un garde-fou introduit après coup et rendre le
+  // solde incohérent. Plutôt que de laisser planter CHAQUE page qui charge cette dette
+  // (tableau de bord des deux parties inclus), on bascule en LITIGE avec solde à zéro —
+  // jamais de chiffre faux affiché — en attendant une correction par le support (admin).
+  let soldeRestant: Montant;
+  let incoherenceCalcul = false;
+  if (pardonnee) {
+    soldeRestant = montant(0);
+  } else {
+    try {
+      soldeRestant = soldeDette(capitalReference, confirmes);
+    } catch {
+      soldeRestant = montant(0);
+      incoherenceCalcul = true;
+      etat = "LITIGE";
+    }
+  }
   const remboursementsEnAttente = montant(
     Array.from(enAttente.values()).reduce((a, b) => a + b, 0),
   );
@@ -119,6 +136,7 @@ export function deriveDette(detteId: DetteId, evenements: EventRecord[]): DetteV
     etat: etat ?? "PROPOSEE",
     soldeRestant,
     remboursementsEnAttente,
+    incoherenceCalcul,
     evenements,
   };
 }

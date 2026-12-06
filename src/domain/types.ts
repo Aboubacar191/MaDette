@@ -66,5 +66,8 @@ export interface DetteView {
   etat: DetteEtat;
   soldeRestant: Montant;
   remboursementsEnAttente: Montant;
+  /** true si les deux calculs indépendants du solde se contredisent (ou solde négatif) —
+   * voir livrable 4 §4 : on force alors LITIGE plutôt que d'afficher un solde faux. */
+  incoherenceCalcul: boolean;
   evenements: EventRecord[];
 }

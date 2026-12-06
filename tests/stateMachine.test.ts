@@ -21,7 +21,7 @@ import {
   TransitionInvalideError,
 } from "../src/domain/stateMachine.js";
 import { montant } from "../src/domain/types.js";
-import { listerTousLesEvenements, verifierIntegriteChaine } from "../src/domain/events.js";
+import { ajouterEvenement, listerTousLesEvenements, verifierIntegriteChaine } from "../src/domain/events.js";
 import { deriveDette } from "../src/domain/stateMachine.js";
 
 let db: Database.Database;
@@ -239,6 +239,51 @@ describe("remboursement — montant supérieur au solde restant refusé", () => 
     const d = chargerDette(db, detteId);
     expect(d.soldeRestant as number).toBe(4_000);
     expect(d.etat).toBe("ACTIVE");
+  });
+});
+
+describe("résilience — une dette déjà corrompue en base (avant ce garde-fou) ne doit plus jamais planter", () => {
+  it("bascule en LITIGE avec solde à zéro au lieu de lever une exception, et reste réparable", () => {
+    const detteId = proposerDette(db, {
+      auteurId: AWA,
+      preteurId: AWA,
+      emprunteurId: FATOU,
+      montant: montant(10_000),
+      description: "",
+    });
+    confirmerDette(db, detteId, FATOU);
+
+    // Simule un journal déjà corrompu (écrit avant l'ajout du garde-fou dans
+    // confirmerRemboursement) : deux remboursements de 6 000 confirmés sur une
+    // dette de 10 000, en contournant volontairement la machine à états.
+    const declare1 = ajouterEvenement(db, {
+      detteId,
+      type: "REMBOURSEMENT_DECLARE",
+      auteurId: FATOU,
+      payload: { montant: 6_000, moyen: "espèces", referenceMobileMoney: null },
+    });
+    ajouterEvenement(db, { detteId, type: "REMBOURSEMENT_CONFIRME", auteurId: AWA, payload: { evenementCibleId: declare1.id } });
+    const declare2 = ajouterEvenement(db, {
+      detteId,
+      type: "REMBOURSEMENT_DECLARE",
+      auteurId: FATOU,
+      payload: { montant: 6_000, moyen: "espèces", referenceMobileMoney: null },
+    });
+    ajouterEvenement(db, { detteId, type: "REMBOURSEMENT_CONFIRME", auteurId: AWA, payload: { evenementCibleId: declare2.id } });
+
+    // Avant ce correctif, chargerDette aurait levé une exception ici (solde -2 000)
+    // et planté toute page qui la touche (tableau de bord des deux parties inclus).
+    const d = chargerDette(db, detteId);
+    expect(d.etat).toBe("LITIGE");
+    expect(d.incoherenceCalcul).toBe(true);
+    expect(d.soldeRestant as number).toBe(0);
+
+    // Le support corrige en fixant le vrai montant total (12 000 = 6 000 + 6 000 déjà rendus).
+    resoudreLitige(db, detteId, "admin", montant(12_000));
+    const reparee = chargerDette(db, detteId);
+    expect(reparee.etat).toBe("ACTIVE");
+    expect(reparee.incoherenceCalcul).toBe(false);
+    expect(reparee.soldeRestant as number).toBe(0);
   });
 });
 

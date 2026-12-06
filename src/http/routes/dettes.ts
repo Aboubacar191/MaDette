@@ -364,6 +364,7 @@ export function routesDettes(db: Database.Database): Router {
         soldeAffiche,
         jeSuisPreteur,
         jeSuisProposeur: proposeur === moi,
+        incoherenceCalcul: d.incoherenceCalcul,
         lienRappelWhatsapp,
         lienInvitationWhatsapp,
         propositionEnCours,

@@ -2,7 +2,8 @@ import { Router } from "express";
 import { randomBytes } from "node:crypto";
 import type Database from "better-sqlite3";
 import type { EventRecord } from "../../domain/types.js";
-import { annulerParAdmin, chargerDette, TransitionInvalideError } from "../../domain/stateMachine.js";
+import { montant } from "../../domain/types.js";
+import { annulerParAdmin, chargerDette, resoudreLitige, TransitionInvalideError } from "../../domain/stateMachine.js";
 import { notifierPersonne } from "../../domain/notifications.js";
 import {
   CompteExistantError,
@@ -88,6 +89,7 @@ function dettesDeAvecHistorique(db: Database.Database, personneId: string) {
         montant: d.capitalInitial as number,
         soldeRestant: d.soldeRestant as number,
         etat: d.etat,
+        incoherenceCalcul: d.incoherenceCalcul,
         description: d.description,
         historique: d.evenements.map((e) => ({ texte: texteHistoriqueAdmin(e, nomDe), date: fmtHistDate(e.horodatage) })),
       };
@@ -106,6 +108,7 @@ function toutesLesDettes(db: Database.Database) {
       montant: d.capitalInitial as number,
       soldeRestant: d.soldeRestant as number,
       etat: d.etat,
+      incoherenceCalcul: d.incoherenceCalcul,
       description: d.description,
     }))
     .reverse();
@@ -212,6 +215,35 @@ export function routesAdmin(db: Database.Database): Router {
           messageSupport: { titre: "Requête annulée", texte: "Les deux parties ont été notifiées." },
         }),
       );
+    } catch (e) {
+      if (e instanceof TransitionInvalideError) {
+        res.status(400).send(e.message);
+      } else {
+        throw e;
+      }
+    }
+  });
+
+  r.post("/admin/dettes/:id/corriger-montant", (req, res) => {
+    const moi = exigerAdmin(db, req, res);
+    if (!moi) return;
+    const { nouveauMontant, retour } = req.body as Record<string, string>;
+    try {
+      resoudreLitige(db, req.params.id!, moi, montant(Number(nouveauMontant)));
+      const d = chargerDette(db, req.params.id!);
+      const payload = {
+        titre: "MaDette",
+        corps: "Le support a corrigé le montant de cette dette.",
+        url: `/dettes/${req.params.id}`,
+      };
+      notifierPersonne(db, d.preteurId, payload).catch(() => {});
+      notifierPersonne(db, d.emprunteurId, payload).catch(() => {});
+      const messageSupport = { titre: "Dette corrigée", texte: "Le litige est résolu, les deux parties ont été notifiées." };
+      if (retour) {
+        envoyerDetailCompte(res, retour, messageSupport);
+      } else {
+        res.send(vueAdminDettes({ dettes: toutesLesDettes(db), messageSupport }));
+      }
     } catch (e) {
       if (e instanceof TransitionInvalideError) {
         res.status(400).send(e.message);
